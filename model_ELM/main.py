@@ -115,6 +115,9 @@ class ELMcase():
         self.postproc_endyear=9999
         self.namelist_options=namelist_options
         self.mpilib=''
+        # Standalone EFC sidecar (not user_nl_elm). Default OFF, no file required.
+        self.use_efc_lignin = False
+        self.efc_lignin_file = ''
 
   def setup_ensemble(self, sampletype='monte_carlo',parm_list='', ensemble_file='', \
           np_ensemble=64, nsamples=100, obs={}, obs_err={}):
@@ -849,6 +852,10 @@ class ELMcase():
     self.xmlchange('REST_N',value=str(self.run_n))
     if (self.site == ''):
         self.xmlchange('REST_N',value='20')
+    # Optional case_options override (e.g. REST_N=1 for annual historical restarts).
+    # This is a CIME XML change, not a user_nl_elm entry.
+    if ('REST_N' in getattr(self, 'case_options', {})):
+        self.xmlchange('REST_N', value=str(self.case_options['REST_N']))
 
     # user-defined PFT numbers (default is 17)
     #if (options.maxpatch_pft != 17):
@@ -969,7 +976,7 @@ class ELMcase():
     keys_exclude = ['suffix','surffile','domainfile','pftdynfile','paramfile','fates_paramfile', \
             'humhol','metdir','surffile_global','pftdynfile_global','domainfile_global', \
               'fsurdat', 'flanduse_timeseries', 'fatmlndfrac', 'variable', 'name', 'nyears',\
-              'srcmods'] # Tianyi added srcmods.
+              'srcmods', 'REST_N', 'use_efc_lignin', 'efc_lignin_file'] # Tianyi added srcmods.
     
     #Custom namelist options
     print("Custom namelist options")
@@ -1109,6 +1116,44 @@ class ELMcase():
       if (not 'pftdynfile' in self.case_options.keys() and '20TR' in self.compset and not(self.nopftdyn) \
         and not 'flanduse_timeseries' in self.case_options.keys()):
          os.system('cp '+self.OLMTdir+'/temp/surfdata.pftdyn.nc '+self.rundir)
+      # Stage standalone EFC sidecar after RUNDIR exists. preview_namelists does
+      # not own this file; the generated launcher restages it again at submit.
+      self.stage_efc_namelist()
+
+  def efc_namelist_text(self):
+    """Standalone Fortran namelist text for <RUNDIR>/efc_lignin.nml."""
+    use = bool(getattr(self, 'use_efc_lignin', False))
+    if use:
+      fpath = os.path.abspath(str(getattr(self, 'efc_lignin_file', '') or ''))
+      return ('&efc_lignin_inparm\n'
+              '  use_efc_lignin  = .true.\n'
+              "  efc_lignin_file = '" + fpath + "'\n"
+              '/\n')
+    return ('&efc_lignin_inparm\n'
+            '  use_efc_lignin = .false.\n'
+            '/\n')
+
+  def stage_efc_namelist(self):
+    """Write efc_lignin.nml to the case directory and, if present, the rundir.
+
+    Always overwrites. Explicit OFF therefore cannot leave a stale ON sidecar.
+    No [efc] section and explicit OFF both write the OFF namelist (no NetCDF
+    path). The case-directory copy is the durable source restaged after
+    preview_namelists in the generated launcher.
+    """
+    text = self.efc_namelist_text()
+    casedir = getattr(self, 'casedir', '')
+    if not casedir:
+      return ''
+    os.makedirs(casedir, exist_ok=True)
+    case_nml = os.path.join(casedir, 'efc_lignin.nml')
+    with open(case_nml, 'w') as fh:
+      fh.write(text)
+    rundir = getattr(self, 'rundir', '')
+    if rundir and os.path.isdir(rundir):
+      with open(os.path.join(rundir, 'efc_lignin.nml'), 'w') as fh:
+        fh.write(text)
+    return case_nml
 
   def modify_datm_streamfiles(self):
     #stream file modifications for datm runs

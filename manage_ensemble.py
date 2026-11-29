@@ -4,6 +4,7 @@ import numpy as np
 import subprocess
 import pickle
 import model_ELM
+from model_ELM.ensemble import _wrap_e3sm_stdio as wrap_e3sm_stdio
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from optparse import OptionParser
 
@@ -28,17 +29,6 @@ def get_nodelist():
   print('SLURM_JOB_NODELIST='+raw)
   print('Expanded nodelist: '+str(mynodes))
   return mynodes
-
-def wrap_e3sm_stdio(exe_cmd):
-    """Launch ELM without writing PIO warning floods to disk.
-
-    SCORPIO prints 'PIO: WARNING ... not contiguous' on stderr for every
-    darray read. Those lines do not honor PIO_DEBUG_LEVEL. Discard stdout
-    and strip that warning from stderr; component logs (lnd.log, cpl.log)
-    in the member rundir still capture real model output.
-    """
-    return (exe_cmd +
-            ' >/dev/null 2> >(grep -v --line-buffered "PIO: WARNING" > e3sm_err.txt)')
 
 def pmcpu_member_resources(n_nodes):
     """Return slots per node for one member.

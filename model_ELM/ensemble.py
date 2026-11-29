@@ -29,6 +29,20 @@ def _seconds_to_walltime(seconds):
     minutes, secs = divmod(rem, 60)
     return f'{hours:02d}:{minutes:02d}:{secs:02d}'
 
+E3SM_ERROR_LOG = 'e3sm_error.txt'
+
+def _wrap_e3sm_stdio(exe_cmd, error_log=E3SM_ERROR_LOG):
+    """Launch ELM without writing PIO warning floods to disk.
+
+    SCORPIO prints 'PIO: WARNING ... not contiguous' on stderr for every
+    darray read. Those lines do not honor PIO_DEBUG_LEVEL. Discard stdout
+    and strip that warning from stderr; component logs (lnd.log, cpl.log)
+    still capture real model output. Keep only this targeted PIO filter.
+    """
+    return (exe_cmd +
+            ' >/dev/null 2> >(grep -v --line-buffered "PIO: WARNING" > '
+            + error_log + ')')
+
 def _is_transient_ensemble_case(case):
     name = str(getattr(case, 'casename', ''))
     compset = str(getattr(case, 'compset', ''))
@@ -229,6 +243,11 @@ def create_multisite_script(self,sites,scriptdir, walltime='24:00:00'):
       site_rundir = self.runroot+'/'+self.casename.replace(sites[0],s)+'/run'
       myfile.write('cd '+self.caseroot+'/'+self.casename.replace(sites[0],s)+'\n')
       myfile.write('./preview_namelists\n')
+      # preview_namelists does not manage efc_lignin.nml. Restage the durable
+      # case-directory copy so the effective sidecar survives namelist preview.
+      myfile.write('if [ -f efc_lignin.nml ]; then\n')
+      myfile.write('  cp -f efc_lignin.nml '+site_rundir+'/efc_lignin.nml\n')
+      myfile.write('fi\n')
       myfile.write('cd '+site_rundir+'\n')
       myfile.write('mkdir -p timing/checkpoints\n')
       #restart file options
@@ -257,11 +276,10 @@ def create_multisite_script(self,sites,scriptdir, walltime='24:00:00'):
                 myfile.write('python '+self.OLMTdir+'/modify_netcdf.py --filename '+ \
                     self.finidat+' --var '+var+' --val '+value+'\n')
       if (self.noslurm):
-        myfile.write('mpiexec -n '+str(self.np)+' '+self.exeroot+'/e3sm.exe > '+ \
-           site_rundir+'/e3sm_log.txt &\n')
+        exe_cmd = 'mpiexec -n '+str(self.np)+' '+self.exeroot+'/e3sm.exe'
       else:
-        myfile.write('srun -n '+str(self.np)+' -c 1 '+self.exeroot+'/e3sm.exe > '+ \
-                site_rundir+'/e3sm_log.txt &\n')
+        exe_cmd = 'srun -n '+str(self.np)+' -c 1 '+self.exeroot+'/e3sm.exe'
+      myfile.write(_wrap_e3sm_stdio(exe_cmd)+' &\n')
       myfile.write('e3sm_pids+=($!)\n\n')
     myfile.write('e3sm_status=0\n')
     myfile.write('for pid in "${e3sm_pids[@]}"; do\n')
@@ -304,7 +322,7 @@ def ensemble_copy(self, ens_num):
   ens_dir  = str(os.path.abspath(self.runroot)+'/UQ/'+self.casename+'/g'+gst[1:])
 		
   os.system('mkdir -p '+ens_dir+'/timing/checkpoints')
-  os.system('rm -f '+ens_dir+'/*.log.* '+ens_dir+'/e3sm_log.txt '+ens_dir+'/e3sm_err.txt '+ens_dir+'/*.nc '+ens_dir+'/rpointer*')
+  os.system('rm -f '+ens_dir+'/*.log.* '+ens_dir+'/e3sm_log.txt '+ens_dir+'/e3sm_err.txt '+ens_dir+'/e3sm_error.txt '+ens_dir+'/*.nc '+ens_dir+'/rpointer*')
   os.system('cp  '+orig_dir+'/*_in* '+ens_dir)
   os.system('cp  '+orig_dir+'/*nml '+ens_dir)
   # Tianyi debug

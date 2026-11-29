@@ -66,6 +66,57 @@ def load_config(config_file):
     return cfg
 
 
+def _as_efc_bool(value, key='use_efc_lignin'):
+    """Parse an [efc] boolean from configparser output (bool or Fortran/Python string)."""
+    if isinstance(value, bool):
+        return value
+    s = str(value).strip().strip("'\"").lower()
+    if s in ('true', '.true.', 't', '1', 'yes'):
+        return True
+    if s in ('false', '.false.', 'f', '0', 'no', ''):
+        return False
+    print('Error: [efc] %s has unrecognized boolean value: %s' % (key, value))
+    sys.exit(1)
+
+
+def parse_efc_config(cfg):
+    """Resolve the optional [efc] section.
+
+    Returns (use_efc_lignin, efc_lignin_file). These are OLMT inputs that
+    generate the standalone efc_lignin.nml sidecar; they are not forwarded as
+    native user_nl_elm entries.
+
+    * No [efc] section: default OFF, no forcing file required.
+    * Explicit OFF: OFF, no forcing file required (path is ignored).
+    * Explicit ON: forcing file must exist; the returned path is absolute.
+    """
+    if 'efc' not in cfg:
+        return False, ''
+    sec = cfg['efc']
+    use = _as_efc_bool(sec.get('use_efc_lignin', False), 'use_efc_lignin')
+    raw = str(sec.get('efc_lignin_file', '') or '').strip().strip("'\"")
+    if not use:
+        return False, ''
+    if raw == '':
+        print('Error: [efc] use_efc_lignin is true but efc_lignin_file is empty.')
+        sys.exit(1)
+    path = os.path.abspath(raw)
+    if not os.path.isfile(path):
+        print('Error: [efc] efc_lignin_file is missing or not a file: ' + path)
+        sys.exit(1)
+    return True, path
+
+
+def reject_ensemble_external_init(parm_list, has_external_init):
+    """Keep ensemble + external-init unsupported until the joined ensemble phase."""
+    if has_external_init and parm_list:
+        print('Error: external_initialization is not yet supported for ensemble '
+              'runs (parm_list set). Member-specific external restarts are a '
+              'documented future integration point. Aborting rather than '
+              'silently substituting dependent finidat.')
+        sys.exit(1)
+
+
 def resolve_placeholders(cfg):
     """Resolve %(variable)s placeholders in the configuration dictionary."""
     placeholder_pattern = re.compile(r"%\(([^)]+)\)s")
@@ -298,14 +349,18 @@ def main():
             sys.exit(1)
         # Reject unsupported ensemble + external-init combination rather than
         # silently falling back to dependent finidat.
-        if (parm_list != ''):
-            print('Error: external_initialization is not yet supported for ensemble '
-                  'runs (parm_list set). Member-specific external restarts are a '
-                  'documented future integration point. Aborting rather than '
-                  'silently substituting dependent finidat.')
-            sys.exit(1)
+        reject_ensemble_external_init(parm_list, True)
         print('External initialization requested: stage=%s mode=%s' % (ext_stage, ext_mode))
         print('  external finidat: '+ext_finidat)
+
+    # Optional standalone EFC sidecar (not user_nl_elm). Parsed once; applied
+    # to every generated case. Site paths belong in the experiment config.
+    use_efc_lignin, efc_lignin_file = parse_efc_config(cfg)
+    if use_efc_lignin:
+        print('EFC lignin forcing ON')
+        print('  efc_lignin_file: '+efc_lignin_file)
+    else:
+        print('EFC lignin forcing OFF (default or explicit)')
 
     if 'treatment_options' in cfg:
         treatments, treatment_options = process_treatment_options(cfg)
@@ -530,6 +585,9 @@ def main():
         # Tianyi Hu added for sourcemods
         cases[c].srcmods = case_options.get("srcmods", "")
         print('SourceMod dir is ', cases[c].srcmods)
+        # Standalone EFC sidecar settings (not namelist_options / user_nl_elm).
+        cases[c].use_efc_lignin = use_efc_lignin
+        cases[c].efc_lignin_file = efc_lignin_file
         # Add the treatment options (must be list format)
         if (istreatment[c]):
             tname = suffix[c]
