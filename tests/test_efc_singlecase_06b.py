@@ -214,6 +214,14 @@ class CompactLoggingTests(unittest.TestCase):
             self.assertIn('Aborting post-processing', text)
 
 
+class StageLengthTests(unittest.TestCase):
+    def test_trans_only_has_no_ghost_zero(self):
+        self.assertEqual(drv.expected_stage_nyears(0, 0, 6), [6])
+
+    def test_full_spinup_chain(self):
+        self.assertEqual(drv.expected_stage_nyears(200, 200, 6), [200, 200, 6])
+
+
 class EnsembleGuardTests(unittest.TestCase):
     def test_ensemble_plus_external_init_still_aborts(self):
         with self.assertRaises(SystemExit):

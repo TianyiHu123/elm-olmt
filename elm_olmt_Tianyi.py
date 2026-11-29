@@ -107,6 +107,22 @@ def parse_efc_config(cfg):
     return True, path
 
 
+def expected_stage_nyears(nyears_ad, nyears_final, nyears_trans):
+    """Nyears aligned 1:1 with created AD/final/transient stages.
+
+    Unused stages (nyears_ad=0 or nyears_final=0) must not insert a ghost
+    0-length entry; that would assign STOP_N=0 to the first real case.
+    """
+    out = []
+    if int(nyears_ad) > 0:
+        out.append(int(nyears_ad))
+    if int(nyears_final) > 0:
+        out.append(int(nyears_final))
+    if int(nyears_trans) != 0:
+        out.append(int(nyears_trans))
+    return out
+
+
 def reject_ensemble_external_init(parm_list, has_external_init):
     """Keep ensemble + external-init unsupported until the joined ensemble phase."""
     if has_external_init and parm_list:
@@ -469,7 +485,7 @@ def main():
             suffix.append('ad_spinup')
             startyear.append(1)
             walltime.append(walltime_ad)
-        nyears.append(nyears_ad)
+            nyears.append(nyears_ad)
         if (nyears_final > 0):
             compsets.append(compset_type+'1850'+compset_base)  #Final spinup
             suffix.append('')
@@ -482,6 +498,10 @@ def main():
             startyear.append(run_startyear)
             nyears.append(nyears_trans)
             walltime.append(walltime_trans)
+        if nyears != expected_stage_nyears(nyears_ad, nyears_final, nyears_trans):
+            print('Error: stage nyears %s does not match created cases (expected %s).'
+                  % (nyears, expected_stage_nyears(nyears_ad, nyears_final, nyears_trans)))
+            sys.exit(1)
         depends = np.cumsum(np.ones([len(compsets)],int))-2
         if (twophase):                            #add the phase 2 compset and case info
             compsets.append(compset_type+'20TR'+compset_base)  #Transient phase 2
