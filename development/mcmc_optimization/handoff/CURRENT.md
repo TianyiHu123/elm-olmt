@@ -15,8 +15,9 @@
 
 - Current status: `closed`.
 - Current phase: `closed`.
-- Last completed iteration: `iter007`; the prior Iter006 failed closeout in commit `9f81aa9d2065339c59d86f5933231b89b7b9df2a` is historical and superseded by its completed continuation.
 - Active iteration: none.
+- Active Iter008 job: none. All eight submitted jobs/arrays and 207 job/leaf/batch/extern rows are terminal/accounted; all 60 final sampler leaves and diagnostics completed `0:0`, while prior preflight/preparation failures remain preserved. Combined accounting SHA-256 `4a129259fc9def5b1dcf5604f40c8c26c3c6b19be410ed9d3876be37b66a51ae`. Total submissions 8/15, repeated sampler leaves 0/20.
+- Last completed iteration: `iter008`; Iter007 and the completed Iter006 continuation remain historical.
 - Active Iter007 job: none. All eleven submitted jobs and 33 job/batch/extern rows are terminal and accounted: two preserved application failures and nine completions; combined accounting SHA-256 `a3063e3b987cb4c5a565e981dfb57398f8910e7c8569084779db2114d8207e68`. Dual-release integration `24851532` completed `0:0` all steps, result SHA-256 `193b469c1406777662f084d1163453f17a36f0ecdd77bbdffddf921515e1fde5`, independent result review `pass` SHA-256 `452c3fc9c203548ee6646537fe5d73ac3e9b6f793f204c6fea9d3263a90bdb48`. Immutable release_0002 catalog/manifest/validation fingerprints remain `19bdc165...`/`46db205d...`/`d07c1faf...`. Five infrastructure retries unused; no future runtime authority follows from this closeout.
 - Active Iter006 job: none. F `24848482` completed `0:0` for job/batch/extern;
   its evidence-only output is `diagnostics/attempt_002` and both independent
@@ -30,12 +31,25 @@
   additional correction retry budgets used 2/10. F source and submitted
   package hashes were independently reviewed; static four-record reconciliation
   passed with preserved output SHA-256 `e696e6a7e0d8878b9b0b1d4266b0f5e3c2d9e2d823e4ae742ec3ed4ac0a22137`.
-- Last updated: `2026-11-28T02:00:39-07:00`.
+- Last updated: `2026-11-30T16:20:00-07:00`.
   All five Iter005 and all 16 Iter004 submissions remain terminal and reconciled.
 - Selected profile: `development/hpc/puma_mcmc_worktree.md`, inheriting
   `development/hpc/puma.md`.
-- Last closed decision: `observation_release_0002_published_and_dual_loader_validated`.
-- Authority: the user approved the consolidated Iter007 observation-release runtime contract, three additional unchanged-scope infrastructure retries, and three separate focused application corrections/retries documented in `iterations/iter007.md`. Iter007 used 11 of 12 allowed submissions; no infrastructure retry was used. The completed closeout grants no next runtime, scheduler, MCMC, historical checkpoint retargeting, plan amendment, push or merge authority.
+- Last closed decision: `fixed_screen_complete_ranking_inconclusive`.
+- Authority: the bounded Iter008 lifecycle is complete. The approved user revisions covered uncapped arrays, fifteen total submissions, twenty repeated sampler leaves overall without a per-leaf cap, measured resource-limitation retries, the I2 separation-focused amendment, and twenty-minute long-job monitoring. No Iter009 runtime, scheduler, retry, directory, commit, push or merge authority follows from this closeout.
+
+## Iter008 Human Monitoring Checkpoint (resolved)
+
+- At `2026-11-28T21:40:00-07:00`, the user stopped agent monitoring and requested a human checkpoint. The last successful combined expanded `squeue` query at approximately `21:23-07:00` showed ABBY `0-18` running and `19-29` pending, with JERC `0-29` pending. No scheduler query, cancellation or retry occurred between the stop request and the user's completion ping.
+- The user's `2026-11-30` ping ended that checkpoint. The primary re-read the handoff and ledger, verified the frozen hashes, queried both parents, saved complete terminal `sacct` accounting, reconciled all sixty task reports and completion markers, and published the accounting gate before diagnostics. The JERC early launch-health check was skipped during the user-requested pause because no running wave had been observed before it. This section records history; the closed state and next planning-only proposal are in `## Iter008 Closeout`.
+
+## Iter008 Closeout
+
+- Status `completed`; acceptance `pass`; decision `fixed_screen_complete_ranking_inconclusive`; plan SHA-256 `5ee74c5208f489c540f21a8c13ce0fbe0ed84ea1d6c9043d6eece2293a0860c0`, alignment `aligned`, deviation `none`. Report `development/mcmc_optimization/iterations/iter008.md`; compact summary `development/mcmc_optimization/summaries/iter008/summary.md`; runtime root `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter008_initialization_move_matrix`.
+- The frozen PPE1 ABBY/JERC release_0002 screen produced twenty reviewed populations and sixty complete 64-walker × 512-step chains, 1,966,080 proposals. Comparison `diagnostics/comparison.json` SHA-256 `f239c543a6faf90208d8e207db795eba8fa12e7b2025534c9df74d46a99da280`; independent result review `pass_with_concerns` SHA-256 `29b3b249a34f236642d0c30e7d9a50077862474e1d39f2075737764d8e667f22`. JERC M0 fails sustained movement; other eligible settings have unresolved cross-run differences and no defensible ESS/MCSE/ESS-per-runtime. I2's user-approved post-hoc separation amendment remains exploratory. No convergence claim or efficiency winner.
+- All eight submissions are terminal; combined 207-row accounting SHA-256 `4a129259fc9def5b1dcf5604f40c8c26c3c6b19be410ed9d3876be37b66a51ae`. Sampling-accounting gate SHA-256 `efd6195b25e361c251466349b78c6c631ad745967456d5fb6782b6b04c35ae9f`; run size about 10.05 GB under 24 GiB. No active or unaccounted work, no sampler repeat, no automatic chain extension or post-result tuning.
+- Static four-record validator source SHA-256 `8d1e328df49170fb438a451f6e8500bdc30674e9a6071da1ec6c1c2ac7dc6447` passed with marker `ITER008_FOUR_RECORD_VALIDATE_PASS`; preserved output SHA-256 `29cc785cd1ac8dbbc148edde1e3d0cdbc3dd4dd0ab8f91da4993958f34ba322f`. Independent read-only closeout review `pass`, record SHA-256 `f4a54031d55a4b95d4fa60239b15bb51e315b663787b2d816dcb14b4cf3cc622`; one local no-push closeout commit completes the approved branch.
+- Planning-only next proposal: separately review and approve Iter009 longer independent-ensemble confirmation of ABBY M1 and JERC M1/M2 with both I1 and exploratory I2, five starts each, the unchanged release_0002 target and a prospective 4096-step/30-chain/7,864,320-proposal design. Recheck measured runtime/storage and freeze convergence gates before kickoff. No next iteration is initialized or authorized here.
 
 ## Iter007 Closeout
 

@@ -444,10 +444,17 @@ class _AuditedRedBlueMixin:
 
 
 class AuditedDEMove(_AuditedRedBlueMixin, emcee.moves.DEMove):
-    def __init__(self, ledger: ProposalAuditLedger) -> None:
+    def __init__(self, ledger: ProposalAuditLedger, *, gamma0: float | None = None) -> None:
         self.audit_ledger = ledger
         self.audit_move_name = "DEMove"
-        super().__init__(sigma=1.0e-5, gamma0=None)
+        super().__init__(sigma=1.0e-5, gamma0=gamma0)
+
+
+class AuditedStretchMove(_AuditedRedBlueMixin, emcee.moves.StretchMove):
+    def __init__(self, ledger: BoundaryProposalAuditLedger) -> None:
+        self.audit_ledger = ledger
+        self.audit_move_name = "StretchMove"
+        super().__init__(a=2.0)
 
 
 class AuditedDESnookerMove(_AuditedRedBlueMixin, emcee.moves.DESnookerMove):
@@ -514,6 +521,7 @@ def run_sampler_block(
     *, posterior: ThreeStagePosterior, initial_sampler_coordinates: np.ndarray,
     run_directory: Path | str, identity: dict[str, Any], target_iteration: int,
     checkpoint_interval: int = 64, resume: bool = False,
+    move_id: str = "M0",
 ) -> dict[str, Any]:
     """Run or resume to an exact iteration without marking the run complete."""
 
@@ -567,9 +575,32 @@ def run_sampler_block(
     target = ThreeStageSamplingTarget(posterior)
     if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID:
         ledger.target = target
-    snooker = (AuditedCorrectedDESnookerMove(ledger) if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID
-               else AuditedDESnookerMove(ledger))
-    moves = [(AuditedDEMove(ledger), 0.80), (snooker, 0.20)]
+    if move_id == "SN_PREFLIGHT":
+        if coordinate_id != BOUNDARY_COORDINATE_SYSTEM_ID or not str(identity.get("run_id", "")).startswith("iter008_preflight_"):
+            raise ValueError("snooker-only fixture is restricted to Iter008 preflight")
+        expected_moves = {"DESnookerMove": {"weight": 1.0, "gammas": 1.7,
+                                            "implementation": "repository_corrected_upstream_946e6642"}}
+        moves = [(AuditedCorrectedDESnookerMove(ledger), 1.0)]
+    elif move_id == "M2":
+        if coordinate_id != BOUNDARY_COORDINATE_SYSTEM_ID:
+            raise ValueError("audited StretchMove requires boundary coordinate system")
+        expected_moves = {"StretchMove": {"a": 2.0, "weight": 1.0}}
+        moves = [(AuditedStretchMove(ledger), 1.0)]
+    elif move_id in ("M0", "M1"):
+        gamma0 = None if move_id == "M0" else 0.5 * 2.38 / np.sqrt(2.0 * ndim)
+        expected_moves = {
+            "DEMove": {"weight": 0.8, "sigma": 1.0e-5, "gamma0": gamma0},
+            "DESnookerMove": {"weight": 0.2, "gammas": 1.7,
+                              "implementation": "repository_corrected_upstream_946e6642"
+                              if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID else "installed"},
+        }
+        snooker = (AuditedCorrectedDESnookerMove(ledger) if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID
+                   else AuditedDESnookerMove(ledger))
+        moves = [(AuditedDEMove(ledger, gamma0=gamma0), 0.80), (snooker, 0.20)]
+    else:
+        raise ValueError(f"unsupported move configuration: {move_id}")
+    if str(identity.get("run_id", "")).startswith("iter008_") and identity["move_configuration"] != expected_moves:
+        raise ValueError("sampler move configuration and identity differ")
     sampler = emcee.EnsembleSampler(
         nwalkers, ndim, target, moves=moves, backend=backend, vectorize=True,
         blobs_dtype=BLOB_DTYPE,
