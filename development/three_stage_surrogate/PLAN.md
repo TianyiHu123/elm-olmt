@@ -325,6 +325,31 @@ This folder holds **iteration records, HPC job scripts, diagnostics, and develop
 
 A later **cross-fitting experiment** can be added as a separate development iteration if validation suggests meaningful train/inference mismatch.
 
+### Prospective amendment after the Iter016 coupled release (2026-11-30)
+
+The completed ABBY/JERC PPE1 iterations and their locked plan identities remain historical. Before
+additional production data work, Iter017 is a bounded technical iteration to generalize the
+existing preparation, direct sequential training, evaluation, release, and coupled inference paths.
+It validates existing PPE1 release prediction parity and a small synthetic four-site fixture with
+different site time periods. It preserves the current 18-parameter supported schema, 25/43/44
+feature recipes, model defaults, global member split isolation, and physical-unit `hard_zero_v1`
+GPP policy. It does not prepare production PPE2 data, refit a production model, run a robustness
+campaign, change prior or likelihood logic, or run MCMC.
+
+The next production input campaign is PPE2 under
+`/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc`, beginning with ABBY, JERC,
+OSBS, and SOAP. Iter018 will separately plan and validate production PPE2 preparation. Production
+training and evaluation require later iterations with their own approved member population,
+split/repetition design, resources, and fixed-test policy; configurable software defaults must not
+silently change the approved PPE1 1,024 / 819 / 205 and 655 / 164, 20-repetition designs. The
+remaining sites and any PPE1 nine-site expansion retain the same separate planning requirement.
+
+Iter017 also documents a stable target-free coupled prediction interface and a validated
+implementation-identity handoff for the independent `feature/mcmc-optimization` branch. Actual
+branch integration, MCMC adapter changes, and MCMC execution remain in that campaign. Any MCMC
+consumer must continue checking PPE1 release, snapshot, split, uncertainty, and implementation
+identities until a separately validated compatibility profile is approved there.
+
 ---
 
 ## Expected outcome

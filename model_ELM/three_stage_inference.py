@@ -481,4 +481,8 @@ def _cli() -> None:
 
 
 if __name__ == "__main__":
-    _cli()
+    # Keep the historical classes loadable; the active CLI consumes the released
+    # coupled artifact set and includes both raw and gated GPP in its output.
+    from .three_stage_prediction import main as coupled_prediction_main
+
+    raise SystemExit(coupled_prediction_main())

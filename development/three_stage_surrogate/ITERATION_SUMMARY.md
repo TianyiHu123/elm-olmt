@@ -405,3 +405,32 @@
   only empirical uncertainty; temporary unbacked `/xdisk` storage.
 - Campaign-plan amendment recommendation: `none`.
 - Next direction: Iter016 is terminal. No next iteration is proposed or authorized.
+
+## iter017 - generalized surrogate configuration and MCMC compatibility handoff
+
+- Closed: `2026-11-30T15:47:29-07:00`; status/work type `completed` / `implementation`.
+- Objective/result: generalize the active preparation, direct sequential fit, evaluation,
+  release and inference paths for configured site/time/member campaigns while preserving
+  PPE1 behavior; `pass`.
+- Decision: `generalized_implementation_validated`. The separately approved prospective
+  campaign-plan amendment has SHA-256 `5d2ef1572cf7d3643fa270ad8f65e10820eba70b44a59215046c35c918c5e2d5`;
+  completed historical records were preserved.
+- PPE1 parity: 45 comparisons across ABBY/JERC, two held-out members, two 48-hour windows,
+  five outputs and the production CLI had zero failures and zero maximum absolute difference
+  at fixed `rtol=atol=1e-6`; exact snapshot, release, artifact and fixed-test oracle hashes
+  passed.
+- Four-site technical fixture: ABBY/JERC/OSBS/SOAP had separate 48/72/96/120-hour selected
+  periods after five-year no-leap climatology prefixes. Two bounded development-only 4/2
+  repetitions, preparation/reload, 24-row validation reports, serialized inference, release
+  inventory, production CLI, GPP gate, target-free provenance, and 22 negative cases passed.
+- Independent read-only reviews passed for package, preflight, parity, fixture and MCMC handoff.
+  Runtime source manifest `926b06a5619ad876c005180e835c80d3d366ab53f23e7e3b920c733e206a9121`.
+  Compact evidence and implementation-profile handoff are in `summaries/iter017/`.
+- Accounting: jobs `24872456`, `24872514`, `24872547` all completed `0:0`; no retry or
+  cancellation. External root uses 26,411,611 bytes, below the approved caps.
+- Boundary: technical validation only; no production PPE2 preparation or refit, robustness,
+  MCMC merge/change/run, historical release edit, push, or Iter018 authority. PPE2 conditional
+  `k_s4` and MCMC PPE1-only prior/release/observation-time restrictions remain separate.
+- Campaign-plan amendment recommendation: `none` beyond the approved prospective revision.
+  Iter017 is terminal. Production PPE2 preparation may be proposed as Iter018 only through
+  a fresh consolidated package and approval.

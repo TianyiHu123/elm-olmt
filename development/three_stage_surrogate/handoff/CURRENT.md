@@ -1,77 +1,54 @@
 # Three-Stage Surrogate - Current Handoff
 
-## Campaign Plan
+## Campaign and Iteration State
 
-- Plan: `development/three_stage_surrogate/PLAN.md`
-- Locked SHA-256: `6fe376067f122a4b6f049b4d5420c69d2f1fcce40e3e6954202814346473214d`
-- Completed phase: progression item 8, ABBY/JERC all-development refit and fixed test
-- Alignment: `aligned`; approved deviation: `none`; amendment recommendation: `none`
+- Plan: `development/three_stage_surrogate/PLAN.md`, prospective user-approved amendment
+  SHA-256 `5d2ef1572cf7d3643fa270ad8f65e10820eba70b44a59215046c35c918c5e2d5`.
+  Alignment `aligned`; approved deviation `none`. Completed Iter001-016 records retain their
+  original plan identities and are unchanged.
+- Latest closed: Iter017, `implementation`; Status: `completed`; Phase: `closed`;
+  decision `generalized_implementation_validated`. The user's exact `Approved.` response
+  to the separate campaign amendment and consolidated Iter017 contract was recorded at
+  `2026-11-30T02:42:43-07:00` in `iterations/iter017.md`.
+- Branch: `feature/three-stage-surrogate`; bootstrap parent commit
+  `98a5a28a55a7db3400c792474adb397988cbbb98`; local closeout commit is authorized;
+  no push or merge is authorized.
+- Reviewed runtime source manifest SHA-256
+  `926b06a5619ad876c005180e835c80d3d366ab53f23e7e3b920c733e206a9121`;
+  Iter017 config SHA-256 `dd1a1505280b20ee8effd245f05fa340e093b9491fcafb8e6d56b19e0e8533bd`.
+  Independent package, preflight, PPE1 parity, fixture and MCMC handoff reviews passed.
+  Four-record closeout validator SHA-256
+  `db49eacee802b520ce59b4ea7231592814afc11c98223d0e802ff0812d1009c7`
+  returned `ITER017_FOUR_RECORD_VALIDATE_PASS`.
 
-## Live State
+## Evidence, Decision and Limits
 
-- Active iteration: none; latest closed iteration is `iter016`
-- Status: `completed`
-- Phase: `closeout`
-- Decision: `coupled_release_published`
-- Active job scope: none
-- Active monitoring: none
-- Site profile: `development/hpc/puma.md`
-- Last updated: `2026-11-20T15:31:57-07:00`
+- Preflight `24872456` completed `0:0`; PPE1 parity `24872514` completed `0:0`;
+  four-site fixture `24872547` completed `0:0`. All were reconciled with job-scoped
+  `sacct`; compact accounting is `summaries/iter017/job_accounting.psv`. Active job scope: none.
+  Active monitoring: none. There was no retry or cancellation.
+- PPE1 parity: 45/45 comparisons passed with zero maximum absolute difference at locked
+  `rtol=atol=1e-6`. Report SHA-256
+  `5263689073f7a41aee9c7f36ab7bf2acceae82d6b84c6e0045c0fdaf0954aae8`.
+- Four-site fixture: ABBY/JERC/OSBS/SOAP, distinct 48/72/96/120-hour model windows,
+  two bounded development-only repetitions, 22 negative-input rejections, validated
+  snapshot/release serialization, target-free inference and exact physical GPP gate.
+  Report SHA-256 `4b35f3c886247bdbbde8255d853bab39790f0199879470300f395a5e051b171e`.
+- External evidence root:
+  `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/three_stage_surrogate/iter017_generalize_mcmc_compatibility`;
+  measured 26,411,611 bytes. Compact evidence and the reviewed MCMC implementation-profile
+  handoff are in `summaries/iter017/`. The exact external handoff copy is under `handoff/`.
+- Acceptance result `pass`; decision `generalized_implementation_validated`. This validates
+  existing PPE1 parity and a small synthetic four-site technical fixture. It does not
+  establish production PPE2 skill or authorize production PPE2 preparation, full fitting,
+  robustness, MCMC changes or runs. The MCMC branch remains independent and retains
+  PPE1-only prior/release and observation-time restrictions.
+- Campaign-plan amendment recommendation: `none` beyond the approved prospective amendment.
+  Iter017 is terminal. No Iter018 runtime or kickoff is authorized. Production PPE2 data
+  preparation may be proposed as Iter018 under a fresh consolidated package and approval.
 
-## Published Coupled Release
+## Next Action
 
-- Stable root:
-  `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe_vertc/surrogate_products/three_stage_abby_jerc`
-- Release: `release_0001`; 26 payload files; validated manifest SHA-256
-  `4bdc91e2eed6ad8b8228bbc814767fe739a649599c197fade4bf9256ceab543a`
-- Catalog SHA-256: `89a636b98b3866d6721e663c5b7ee3a9a7698248c8355dde0d9d4fe1fd4285da`
-- Publication: staging and stable trees are byte-identical; catalog written last; retained stable
-  footprint 215 MiB; storage is temporary and unbacked `/xdisk`.
-- Training provenance: exact 819 development members, frozen 25/43/44 schemas and configurations,
-  direct sequential predicted-upstream training, `hard_zero_v1`; zero fixed-test fit/selection use.
-- Inference: `model_ELM.three_stage_coupled_release.CoupledThreeStageInference`; ABBY/JERC,
-  canonical 18-parameter order/constraints, seven forcing variables, no-leap calendar, 720-hour
-  history, target-free direct/chunk replay validated.
-- Uncertainty: exact Iter015 development-only handoff/product/validation identities retained;
-  no fixed-test recalibration or refit.
-- Historical spinup/GPP/SR `release_0001` manifests and catalogs remain unchanged.
-
-## Fixed-Test Result
-
-- Exact 205 fixed-test members, ABBY/JERC, 61,320 hours each; inference excluded ELM targets and
-  evaluation joined them separately. Report SHA-256
-  `abb6dd67e19dc5a68691131f839cbf753781596459a5548d01b70fd7c0f850d4`.
-- Pooled physical TOTSOMC/TOTSOMN R2: `0.841217/0.846365`; natural-log R2:
-  `0.857511/0.857951`.
-- Pooled GPP hourly/daily R2: `0.925137/0.887714`; RMSE `3.752852/2.141947`; bias
-  `0.189651/0.189651 gC/m^2/day`.
-- Pooled SR hourly/daily R2: `0.831429/0.837068`; RMSE `0.855186/0.825501`; bias
-  `0.031435/0.031435 gC/m^2/day`.
-- GPP gate: pooled hourly raw-to-gated R2 `0.923012 -> 0.925137`, RMSE
-  `3.805745 -> 3.752852`; exact physical binary gate passed.
-- Scientific limitation: 128,246 of 25,141,200 SR predictions (`0.5101%`) are negative, minimum
-  `-2.2393017 gC/m^2/day`. No SR gate was approved; release records disclose this without tuning.
-- No performance threshold was applied and no configuration changed after viewing the result.
-
-## Accounting and Failure Classification
-
-- Unit1 `24725402`: `COMPLETED 0:0`; 34 s; 4 CPUs/20 GB; MaxRSS `1052608K`.
-- Full refit `24725445`: `FAILED 1:0`; 7h14m12s; 16 CPUs/80 GB; MaxRSS `43654448K`.
-  All fits/artifacts/predictions completed; only bounded replay failed because full forcing/time was
-  passed to a prefix interface. Attempt 1 remained immutable.
-- Approved recovery validation `24729103`: `COMPLETED 0:0`; 25 s; accepted attempt 1 without
-  refitting after the prefix-only correction and independent review.
-- Fixed test `24729214`: `COMPLETED 0:0`; 2m04s; 8 CPUs/40 GB; MaxRSS `3149304K`.
-- Candidate release `24729323`: `COMPLETED 0:0`; 17 s; 4 CPUs/20 GB; `published=false`.
-- Final publication `24740188`: `COMPLETED 0:0`; 31 s; 8 CPUs/40 GB; MaxRSS `1738836K`;
-  final report `18a05fa0...97f8` and independent result review pass.
-- No retry or cancellation was used. Every job is terminal and accounted; no job is active.
-
-## Closeout and Next Direction
-
-- Compact evidence: `development/three_stage_surrogate/summaries/iter016/`
-- Detailed report: `development/three_stage_surrogate/iterations/iter016.md`
-- Closeout branch: one authorized local no-push commit with subject
-  `Publish coupled three-stage surrogate release` after final validator pass.
-- Iter016 is terminal. No next iteration is proposed or authorized. Any negative-SR response,
-  nine-site expansion, fixed-test reuse decision, or MCMC work requires separate approval.
+Preserve the validated Iter017 records and local commit. Any Iter018 package starts from
+`PLAN.md`, `WORKFLOW.md`, this handoff, Iter017 evidence, and `development/hpc/puma.md`;
+no new execution or scheduler action follows from this handoff.
