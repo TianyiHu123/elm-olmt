@@ -52,7 +52,10 @@ FORCING_UNITS = {
     "PRECTmms": "mm/s", "FSDS": "W/m^2", "FLDS": "W/m^2",
     "TBOT": "K", "RH": "%", "WIND": "m/s", "PSRF": "Pa",
 }
-SURFACE_UNITS = {"PCT_SAND": "%", "PCT_CLAY": "%", "ORGANIC": "%"}
+SURFACE_UNITS = {
+    "PCT_SAND": "unitless", "PCT_CLAY": "unitless",
+    "ORGANIC": "kg/m3 (assumed carbon content 0.58 gC per gOM)",
+}
 GPP_POLICY = "hard_zero_v1"
 SNAPSHOT_V2 = "three-stage-surrogate-snapshot-v2"
 CATALOG_V2 = "three-stage-surrogate-catalog-v2"
@@ -835,6 +838,17 @@ def prepare_snapshot(source_root: Path, output_root: Path, *, sites: Sequence[st
         *(f"manifests/sources/{site}_v1.json" for site in chosen),
         *(f"auxiliary/{site}_spinup_preprocessing.nc" for site in chosen),
     ]
+    # PPE2 retains the original half-hourly forcing records and timestamps as
+    # immutable snapshot components. The explicit monthly list is part of each
+    # site source manifest; no directory discovery is used for publication.
+    for site in chosen:
+        manifest = _json(source_root / "manifests/sources" / f"{site}_v1.json")
+        raw = manifest.get("raw_forcing_files", [])
+        if raw:
+            expected = [f"forcing_raw/{site}/{year:04d}-{month:02d}.nc"
+                        for year in range(2018, 2025) for month in range(1, 13)]
+            require(raw == expected, f"{site} raw forcing inventory invalid")
+            relative.extend(raw)
     staging_root.mkdir(parents=True)
     records: dict[str, dict[str, Any]] = {}
     for name in relative:
