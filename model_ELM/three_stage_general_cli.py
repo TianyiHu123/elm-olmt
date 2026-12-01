@@ -52,7 +52,8 @@ def main() -> int:
         require(args.command == "release", "unsupported general CLI command")
         stage_release_envelope(snapshot, package, args.output,
                                release_name=resolved["release_name"],
-                               fixture_only=resolved["mode"] == "fixture_only")
+                               fixture_only=resolved["mode"] == "fixture_only",
+                               run_config=resolved)
     return 0
 
 

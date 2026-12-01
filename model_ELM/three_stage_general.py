@@ -48,6 +48,11 @@ OUTPUT_UNITS = {
     "TOTSOMC": "gC/m^2", "TOTSOMN": "gN/m^2",
     "GPP": "gC/m^2/day", "SR": "gC/m^2/day",
 }
+FORCING_UNITS = {
+    "PRECTmms": "mm/s", "FSDS": "W/m^2", "FLDS": "W/m^2",
+    "TBOT": "K", "RH": "%", "WIND": "m/s", "PSRF": "Pa",
+}
+SURFACE_UNITS = {"PCT_SAND": "%", "PCT_CLAY": "%", "ORGANIC": "%"}
 GPP_POLICY = "hard_zero_v1"
 SNAPSHOT_V2 = "three-stage-surrogate-snapshot-v2"
 CATALOG_V2 = "three-stage-surrogate-catalog-v2"
@@ -109,6 +114,39 @@ def _exact_int_array(values: Any, label: str) -> np.ndarray:
     require(np.all(np.isfinite(numeric)) and np.all(np.abs(numeric) <= 2**53), f"{label} contains invalid numeric values")
     require(np.array_equal(numeric, np.rint(numeric)), f"{label} contains fractional values")
     return numeric.astype(np.int64)
+
+
+def _science_values(values: Any, variable: Any, label: str) -> np.ndarray:
+    """Reject masks and declared fill values before converting scientific data."""
+    source = np.ma.asarray(values)
+    require(not np.any(np.ma.getmaskarray(source)), f"{label} contains masked values")
+    numeric = np.asarray(source, dtype=np.float64)
+    require(np.all(np.isfinite(numeric)), f"{label} contains nonfinite values")
+    for attribute in ("_FillValue", "missing_value"):
+        if hasattr(variable, attribute):
+            fill = np.asarray(getattr(variable, attribute), dtype=np.float64)
+            require(not np.any(np.isin(numeric, fill)), f"{label} contains fill values")
+    return numeric
+
+
+def _scan_variable(variable: Any, label: str, expected_dimensions: tuple[str, ...],
+                   *, units: str | None = None, positive: bool = False,
+                   chunk_rows: int = 16) -> int:
+    require(tuple(variable.dimensions) == expected_dimensions, f"{label} dimensions invalid")
+    if units is not None:
+        require(str(getattr(variable, "units", "")) == units, f"{label} units invalid")
+    if not expected_dimensions:
+        values = _science_values(variable[...], variable, label)
+        count = int(values.size)
+        require(not positive or np.all(values > 0), f"{label} nonpositive")
+        return count
+    count = 0
+    for first in range(0, variable.shape[0], chunk_rows):
+        values = _science_values(variable[first:first + chunk_rows], variable, label)
+        require(not positive or np.all(values > 0), f"{label} nonpositive")
+        count += int(values.size)
+    require(count == int(np.prod(variable.shape)), f"{label} incomplete scan")
+    return count
 
 
 def _config_integer(value: Any, label: str) -> int:
@@ -183,6 +221,10 @@ class CampaignSnapshot:
         self.snapshot = _json(self.snapshot_path)
         self.legacy = self.snapshot.get("schema") == "three-stage-surrogate-snapshot-v1"
         require(self.legacy or self.snapshot.get("schema") == SNAPSHOT_V2, "snapshot schema invalid")
+        if not self.legacy and catalog.get("scientific_scan_sha256") is not None:
+            scan_path = self.root / "manifests/scientific_scan.json"
+            require(scan_path.is_file() and sha256_file(scan_path) == catalog["scientific_scan_sha256"],
+                    "snapshot scientific scan identity mismatch")
         self.sites = tuple(str(site) for site in self.snapshot["sites"])
         require(bool(self.sites) and len(set(self.sites)) == len(self.sites) and all(site in SUPPORTED_SITES for site in self.sites), "unsupported snapshot sites")
         if self.legacy:
@@ -252,6 +294,56 @@ class CampaignSnapshot:
                 require(int(self.snapshot["hour_count_by_site"][site]) == axis.size, "site hour count mismatch")
                 self.time_metadata[site] = {"origin": origin, "calendar": "noleap", "hour_count": int(axis.size), "origin_day": origin_day, "origin_hour": origin_hour}
 
+    def validate_science(self, *, chunk_rows: int = 16) -> dict[str, Any]:
+        """Complete v2 scientific scan; call before moving a staged snapshot into place."""
+        require(not self.legacy and type(chunk_rows) is int and chunk_rows > 0, "scientific scan configuration invalid")
+        counts: dict[str, int] = {}
+        with Dataset(str(self.parameter_path), "r") as ds:
+            require(set(self.parameter_names).issubset(ds.variables), "parameter variables missing")
+            for name in self.parameter_names:
+                counts[f"parameter/{name}"] = _scan_variable(
+                    ds.variables[name], f"parameter {name}", ("member",), chunk_rows=chunk_rows)
+            for first in range(0, self.member_count, chunk_rows):
+                matrix = np.column_stack([
+                    _science_values(ds.variables[name][first:first + chunk_rows],
+                                    ds.variables[name], f"parameter {name}")
+                    for name in self.parameter_names
+                ])
+                self.validate_parameters(matrix)
+        for site in self.sites:
+            with Dataset(str(self.site_path(site)), "r") as ds:
+                required = set(FORCING_NAMES) | set(SURFACE_NAMES) | set(TARGETS) | {"GPP", "SR", "member", "time"}
+                require(required.issubset(ds.variables), f"{site} required variables missing")
+                require(len(ds.dimensions["member"]) == self.member_count and
+                        len(ds.dimensions["time"]) == self.time_metadata[site]["hour_count"],
+                        f"{site} dimensions invalid")
+                for name in FORCING_NAMES:
+                    counts[f"{site}/{name}"] = _scan_variable(
+                        ds.variables[name], f"{site} {name}", ("time",),
+                        units=FORCING_UNITS[name], chunk_rows=chunk_rows)
+                for name in SURFACE_NAMES:
+                    counts[f"{site}/{name}"] = _scan_variable(
+                        ds.variables[name], f"{site} {name}", (),
+                        units=SURFACE_UNITS[name], chunk_rows=chunk_rows)
+                for name in TARGETS:
+                    variable = ds.variables[name]
+                    require(str(getattr(variable, "target_definition", "")) ==
+                            "soil1-soil4 full-profile integral over 10 active decomposition layers",
+                            f"{site} {name} target definition invalid")
+                    counts[f"{site}/{name}"] = _scan_variable(
+                        variable, f"{site} {name}", ("member",),
+                        units=OUTPUT_UNITS[name], positive=True, chunk_rows=chunk_rows)
+                for name in ("GPP", "SR"):
+                    variable = ds.variables[name]
+                    require(str(getattr(variable, "target_definition", "")) ==
+                            f"ELM hourly {name}", f"{site} {name} target definition invalid")
+                    counts[f"{site}/{name}"] = _scan_variable(
+                        variable, f"{site} {name}", ("member", "time"),
+                        units=OUTPUT_UNITS[name], chunk_rows=chunk_rows)
+        return {"schema": "three-stage-scientific-scan-v1", "result": "pass",
+                "snapshot_sha256": self.snapshot_sha256, "chunk_rows": chunk_rows,
+                "checked_values": counts, "total_checked_values": sum(counts.values())}
+
     def site_path(self, site: str) -> Path:
         require(site in self.sites, f"unsupported site: {site}")
         return self.root / "sites" / site / "input_data_v1.nc"
@@ -267,12 +359,17 @@ class CampaignSnapshot:
         ordered = self.member_ids(members, allow_fixed_test=allow_fixed_test)
         indices = np.asarray([self.member_position[member] for member in ordered], dtype=np.int64)
         with Dataset(str(self.parameter_path), "r") as ds:
-            values = np.column_stack([np.asarray(ds.variables[name][indices], dtype=np.float64) for name in self.parameter_names])
+            values = np.column_stack([
+                _science_values(ds.variables[name][indices], ds.variables[name], f"parameter {name}")
+                for name in self.parameter_names
+            ])
         self.validate_parameters(values)
         return values
 
     def validate_parameters(self, values: Sequence[float] | np.ndarray) -> np.ndarray:
-        matrix = np.asarray(values, dtype=np.float64)
+        source = np.ma.asarray(values)
+        require(not np.any(np.ma.getmaskarray(source)), "parameters masked")
+        matrix = np.asarray(source, dtype=np.float64)
         if matrix.ndim == 1:
             matrix = matrix[None, :]
         require(matrix.ndim == 2 and matrix.shape[0] > 0 and matrix.shape[1] == len(self.parameter_names), "parameter matrix shape invalid")
@@ -293,7 +390,9 @@ class CampaignSnapshot:
         ordered = self.member_ids(members, allow_fixed_test=True)
         info = self.time_metadata[site]
         with Dataset(str(self.site_path(site)), "r") as ds:
-            forcing = {name: np.asarray(ds.variables[name][:CLIMATOLOGY_HOURS], dtype=np.float64) for name in ("PRECTmms", "FSDS", "TBOT", "RH")}
+            forcing = {name: _science_values(ds.variables[name][:CLIMATOLOGY_HOURS],
+                                             ds.variables[name], f"{site} {name}")
+                       for name in ("PRECTmms", "FSDS", "TBOT", "RH")}
             require(all(values.shape == (CLIMATOLOGY_HOURS,) and np.all(np.isfinite(values)) for values in forcing.values()), "five-year climatology coverage invalid")
             months = _months(int(info["origin_day"]), int(info["origin_hour"]), CLIMATOLOGY_HOURS)
             rh_month = np.asarray([forcing["RH"][months == month].mean() for month in range(1, 13)])
@@ -302,8 +401,13 @@ class CampaignSnapshot:
                 forcing["FSDS"].mean(), forcing["TBOT"].std(ddof=0),
                 rh_month.max() - rh_month.min(),
             ]
-            context = np.asarray([float(ds.variables["PCT_SAND"][:]), float(ds.variables["ORGANIC"][:]), *climate], dtype=np.float64)
-            surface = np.asarray([float(ds.variables[name][:]) for name in SURFACE_NAMES], dtype=np.float64)
+            context = np.asarray([
+                float(_science_values(ds.variables["PCT_SAND"][...], ds.variables["PCT_SAND"], f"{site} PCT_SAND")),
+                float(_science_values(ds.variables["ORGANIC"][...], ds.variables["ORGANIC"], f"{site} ORGANIC")),
+                *climate], dtype=np.float64)
+            surface = np.asarray([
+                float(_science_values(ds.variables[name][...], ds.variables[name], f"{site} {name}"))
+                for name in SURFACE_NAMES], dtype=np.float64)
             targets = None
             if include_targets:
                 positions = np.asarray([self.member_position[name] for name in ordered], dtype=np.int64)
@@ -311,7 +415,10 @@ class CampaignSnapshot:
                     variable = ds.variables[name]
                     require(str(variable.units) == OUTPUT_UNITS[name], "C/N target units invalid")
                     require(str(getattr(variable, "target_definition", "")) == "soil1-soil4 full-profile integral over 10 active decomposition layers", "C/N target definition invalid")
-                targets = np.column_stack([np.asarray(ds.variables[name][positions], dtype=np.float64) for name in TARGETS])
+                targets = np.column_stack([
+                    _science_values(ds.variables[name][positions], ds.variables[name], f"{site} {name}")
+                    for name in TARGETS
+                ])
         require(context.shape == (7,) and surface.shape == (3,) and np.all(np.isfinite(context)) and np.all(np.isfinite(surface)), "site descriptors invalid")
         if targets is not None:
             require(targets.shape == (len(ordered), 2) and np.all(np.isfinite(targets)) and np.all(targets > 0), "C/N targets invalid")
@@ -339,7 +446,8 @@ class CampaignSnapshot:
         require(site in self.sites and 0 < end <= self.time_metadata[site]["hour_count"], "forcing window invalid")
         with Dataset(str(self.site_path(site)), "r") as ds:
             axis = _exact_int_array(ds.variables["time"][:end], "forcing time coordinate")
-            raw = {name: np.asarray(ds.variables[name][:end], dtype=np.float64) for name in FORCING_NAMES}
+            raw = {name: _science_values(ds.variables[name][:end], ds.variables[name], f"{site} {name}")
+                   for name in FORCING_NAMES}
         require(np.array_equal(axis, np.arange(end)) and all(values.shape == axis.shape and np.all(np.isfinite(values)) for values in raw.values()), "forcing/time alignment invalid")
         return raw, axis
 
@@ -350,7 +458,7 @@ class CampaignSnapshot:
         with Dataset(str(self.site_path(site)), "r") as ds:
             variable = ds.variables[target]
             require(str(variable.units) == OUTPUT_UNITS[target], "flux target units invalid")
-            values = np.asarray(variable[positions, start:end], dtype=np.float64)
+            values = _science_values(variable[positions, start:end], variable, f"{site} {target}")
         require(values.shape == (len(ordered), end - start) and np.all(np.isfinite(values)), "flux target coverage invalid")
         return values
 
@@ -413,6 +521,28 @@ class GeneralCoupledInference:
         require(int(self.manifest["training_member_count"]) == len(members), "coupled training count mismatch")
         require(self.manifest["gpp_output_policy"] == GPP_POLICY, "coupled gate policy mismatch")
         require(self.manifest["fixed_test_fit_access"] is False, "coupled fixed-test fit access invalid")
+        generalized = self.manifest.get("schema") == PACKAGE_V2
+        if generalized:
+            validation = list(self.manifest["validation_member_ids"])
+            require(len(set(validation)) == len(validation) and
+                    not set(validation).intersection(members) and
+                    set(validation).issubset(snapshot.development_set),
+                    "coupled validation exclusion mismatch")
+            scope = self.manifest["fit_scope"]
+            require(scope in {"train_validation", "all_development"}, "coupled fit scope invalid")
+            require(scope != "all_development" or
+                    (set(members) == snapshot.development_set and not validation),
+                    "coupled all-development scope mislabeled")
+            fixture = self.manifest["fixture_only"]
+            require(type(fixture) is bool and (not fixture or not snapshot.legacy),
+                    "coupled fixture status invalid")
+            windows = self.manifest["site_windows"]
+            require(set(windows) == set(snapshot.sites), "coupled site windows incomplete")
+            for site in snapshot.sites:
+                start, end = windows[site]
+                require(type(start) is int and type(end) is int and
+                        720 <= start < end <= snapshot.time_metadata[site]["hour_count"],
+                        "coupled site window invalid")
         for stage, expected in (
             ("spinup", snapshot.feature_names),
             ("gpp", snapshot.gpp_feature_names),
@@ -424,34 +554,47 @@ class GeneralCoupledInference:
             require(artifact["global_split_sha256"] == sha256_file(snapshot.split_path), f"{stage} split identity mismatch")
             require(artifact["training_member_ids"] == members, f"{stage} training members mismatch")
             require(artifact["fixed_test_fit_access"] is False, f"{stage} fixed-test access invalid")
+            if generalized:
+                for key in ("release_name", "validation_member_ids", "fit_scope",
+                            "fixture_only", "site_windows"):
+                    require(artifact[key] == self.manifest[key],
+                            f"{stage} {key} artifact/package mismatch")
         require(self.artifacts["sr"]["gpp_output_policy"] == GPP_POLICY, "SR gate policy mismatch")
         self.release_name = str(self.manifest["release_name"])
 
     def validate_parameters(self, values: Sequence[float] | np.ndarray) -> np.ndarray:
         return self.snapshot.validate_parameters(values)
 
-    def predict(
+    def predict_to_arrays(
         self, parameter_matrix: Sequence[float] | np.ndarray, *, site: str,
         forcing: Mapping[str, np.ndarray], time: np.ndarray, start: int, end: int,
+        gpp_raw_output: np.ndarray, gpp_output: np.ndarray, sr_output: np.ndarray,
         member_chunk: int = 2,
-    ) -> CoupledResult:
+    ) -> np.ndarray:
+        """Write fluxes into caller-owned arrays or memmaps; return paired C/N."""
         matrix = self.validate_parameters(parameter_matrix)
         require(site in self.snapshot.sites, "unsupported inference site")
         require(type(member_chunk) is int and member_chunk > 0, "member_chunk must be positive")
         info = self.snapshot.time_metadata[site]
         axis = _exact_int_array(time, "inference input time").reshape(-1)
         require(0 <= start < end <= int(info["hour_count"]), "inference window outside selected site")
+        if self.manifest.get("schema") == PACKAGE_V2:
+            model_start, model_end = self.manifest["site_windows"][site]
+            require(model_start <= start < end <= model_end, "inference outside configured model window")
         require(start == 0 or start >= 720, "nonzero inference window requires 720 hours of history")
         require(axis.size == end and np.array_equal(axis, np.arange(end)), "inference time prefix invalid")
+        expected_shape = (matrix.shape[0], end - start)
+        for name, values in (("raw GPP", gpp_raw_output), ("gated GPP", gpp_output),
+                             ("SR", sr_output)):
+            require(isinstance(values, np.ndarray) and values.shape == expected_shape and
+                    np.issubdtype(values.dtype, np.floating) and values.flags.writeable,
+                    f"{name} output array invalid")
         engineered = forcing_features(forcing, axis, origin_day=int(info["origin_day"]), origin_hour=int(info["origin_hour"]))[start:end].astype(np.float32)
         context, _, surface = self.snapshot.site_context(site, include_targets=False, members=(self.snapshot.development_ranked[0],))
         spinup_x = np.column_stack((matrix, np.tile(context, (matrix.shape[0], 1))))
         cn = predict_compact_models(self.artifacts["spinup"], spinup_x)
         require(cn.shape == (matrix.shape[0], 2) and np.all(cn > 0), "spinup prediction invalid")
         hours = end - start
-        raw_out = np.empty((matrix.shape[0], hours), dtype=np.float64)
-        gated_out = np.empty_like(raw_out)
-        sr_out = np.empty_like(raw_out)
         for first in range(0, matrix.shape[0], member_chunk):
             last = min(first + member_chunk, matrix.shape[0])
             count = last - first
@@ -466,7 +609,28 @@ class GeneralCoupledInference:
             sr_features[:, :, -1] = gated.astype(np.float32)
             sr = predict_sr_artifact(self.artifacts["sr"], sr_features.reshape(-1, 44)).reshape(count, hours)
             require(np.all(np.isfinite(raw)) and np.all(np.isfinite(sr)), "flux prediction nonfinite")
-            raw_out[first:last], gated_out[first:last], sr_out[first:last] = raw, gated, sr
+            gpp_raw_output[first:last] = raw
+            gpp_output[first:last] = gated
+            sr_output[first:last] = sr
+        return cn
+
+    def predict(
+        self, parameter_matrix: Sequence[float] | np.ndarray, *, site: str,
+        forcing: Mapping[str, np.ndarray], time: np.ndarray, start: int, end: int,
+        member_chunk: int = 2,
+    ) -> CoupledResult:
+        matrix = self.validate_parameters(parameter_matrix)
+        hours = end - start
+        require(hours > 0, "inference window invalid")
+        raw_out = np.empty((matrix.shape[0], hours), dtype=np.float64)
+        gated_out = np.empty_like(raw_out)
+        sr_out = np.empty_like(raw_out)
+        cn = self.predict_to_arrays(
+            matrix, site=site, forcing=forcing, time=time, start=start, end=end,
+            gpp_raw_output=raw_out, gpp_output=gated_out, sr_output=sr_out,
+            member_chunk=member_chunk)
+        info = self.snapshot.time_metadata[site]
+        axis = _exact_int_array(time, "inference input time").reshape(-1)
         provenance = {
             "schema": "three-stage-general-coupled-inference-v1",
             "release_name": self.release_name,
@@ -492,7 +656,9 @@ class GeneralCoupledInference:
 
 def _stage_artifact(
     *, stage: str, snapshot: CampaignSnapshot, release_name: str,
-    training_members: Sequence[str], payload: Mapping[str, Any], model_config: Mapping[str, Any],
+    training_members: Sequence[str], validation_members: Sequence[str],
+    fit_scope: str, fixture_only: bool, site_windows: Mapping[str, Sequence[int]],
+    payload: Mapping[str, Any], model_config: Mapping[str, Any],
 ) -> dict[str, Any]:
     names = {
         "spinup": snapshot.feature_names,
@@ -506,6 +672,9 @@ def _stage_artifact(
         "snapshot_sha256": snapshot.snapshot_sha256,
         "global_split_sha256": sha256_file(snapshot.split_path),
         "training_member_ids": list(training_members),
+        "validation_member_ids": list(validation_members),
+        "fit_scope": fit_scope, "fixture_only": fixture_only,
+        "site_windows": {site: list(values) for site, values in site_windows.items()},
         "training_partition": "development",
         "fixed_test_fit_access": False,
         "upstream_prediction_mode": "direct_in_sample",
@@ -537,6 +706,10 @@ def save_general_release(
         "global_split_sha256": sha256_file(snapshot.split_path),
         "training_member_ids": list(artifacts["spinup"]["training_member_ids"]),
         "training_member_count": len(artifacts["spinup"]["training_member_ids"]),
+        "validation_member_ids": list(artifacts["spinup"]["validation_member_ids"]),
+        "fit_scope": artifacts["spinup"]["fit_scope"],
+        "fixture_only": artifacts["spinup"]["fixture_only"],
+        "site_windows": artifacts["spinup"]["site_windows"],
         "training_partition": "development", "fixed_test_fit_access": False,
         "upstream_prediction_mode": "direct_in_sample", "gpp_output_policy": GPP_POLICY,
         "sites": list(snapshot.sites),
@@ -590,7 +763,8 @@ def load_general_release(
 
 
 def stage_release_envelope(snapshot: CampaignSnapshot, artifact_directory: Path,
-                           family_root: Path, *, release_name: str, fixture_only: bool) -> dict[str, Any]:
+                           family_root: Path, *, release_name: str, fixture_only: bool,
+                           run_config: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Build a new hash-inventoried release and write its catalog last."""
     require(not family_root.exists(), "release family already exists")
     source_manifest = artifact_directory / "artifact_manifest.json"
@@ -599,6 +773,18 @@ def stage_release_envelope(snapshot: CampaignSnapshot, artifact_directory: Path,
                                   expected_split_sha256=sha256_file(snapshot.split_path),
                                   expected_manifest_sha256=sha256_file(source_manifest))
     require(engine.release_name == release_name, "release envelope/package name mismatch")
+    require(engine.manifest.get("schema") == PACKAGE_V2, "generalized release package required")
+    require(run_config is not None, "release configuration binding required")
+    require(engine.manifest["fixture_only"] is fixture_only and
+            snapshot.snapshot.get("fixture_only") is fixture_only,
+            "release fixture/production scope mismatch")
+    resolved = validate_run_config(run_config, snapshot)
+    _validate_fit_binding(engine, resolved)
+    if not fixture_only:
+        require(engine.manifest["fit_scope"] == "all_development" and
+                set(engine.manifest["training_member_ids"]) == snapshot.development_set and
+                not engine.manifest["validation_member_ids"],
+                "production release requires all-development fit")
     release_root = family_root / release_name
     payload_root = release_root / "artifact/coupled_artifacts"
     payload_root.parent.mkdir(parents=True)
@@ -660,8 +846,12 @@ def prepare_snapshot(source_root: Path, output_root: Path, *, sites: Sequence[st
         records[name] = {"path": name, "size_bytes": dest.stat().st_size, "sha256": sha256_file(dest)}
     with Dataset(str(staging_root / "common/parameters_v1.nc"), "r") as ds:
         member_count = len(ds.dimensions["member"])
+    source_manifest = _json(staging_root / "manifests/sources/common_v1.json")
+    fixture_only = source_manifest.get("fixture_only")
+    require(type(fixture_only) is bool, "source fixture/production identity missing")
     snapshot = {
         "schema": SNAPSHOT_V2, "revision": "r0001", "sites": list(chosen),
+        "fixture_only": fixture_only,
         "member_count": member_count,
         "hour_count_by_site": {site: int(hour_count_by_site[site]) for site in chosen},
         "split_path": "splits/member_split.json",
@@ -677,8 +867,16 @@ def prepare_snapshot(source_root: Path, output_root: Path, *, sites: Sequence[st
     })
     try:
         prepared = CampaignSnapshot(staging_root, verify_components=True)
+        scan = prepared.validate_science(chunk_rows=16)
         for site in chosen:
             prepared.auxiliary_preprocessing(site)
+        scan_path = staging_root / "manifests/scientific_scan.json"
+        _write_json(scan_path, scan)
+        _write_json(staging_root / "catalog.json", {
+            "schema": CATALOG_V2, "current_snapshot": "manifests/dataset_snapshot_r0001.json",
+            "current_snapshot_sha256": sha256_file(snapshot_path),
+            "scientific_scan_sha256": sha256_file(scan_path),
+        })
     except BaseException:
         shutil.rmtree(staging_root)
         raise
@@ -713,10 +911,12 @@ def validate_run_config(config: Mapping[str, Any], snapshot: CampaignSnapshot) -
     elif mode == "fixture_only":
         require(fit_scope == "train_validation", "fixture fit scope changed")
         require(not snapshot.legacy and config.get("fixture_only") is True, "fixture mode identity missing")
+        require(snapshot.snapshot.get("fixture_only") is True, "fixture snapshot identity missing")
         require((snapshot.member_count, len(snapshot.development_ranked), len(snapshot.fixed_test_ranked)) == (8, 6, 2), "fixture population design changed")
         require((int(config["train_count"]), int(config["validation_count"]), int(config["repetition_count"])) == (4, 2, 2), "fixture split design changed")
     else:
         require(not snapshot.legacy and config.get("fixture_only") is False, "configured mode requires a generalized snapshot")
+        require(snapshot.snapshot.get("fixture_only") is False, "production snapshot identity missing")
         design = config.get("design_authority", {})
         require(isinstance(design, dict) and isinstance(design.get("approved_iteration"), str) and design["approved_iteration"].startswith("iter"), "configured design approval identity missing")
         digest = design.get("approval_record_sha256")
@@ -799,8 +999,79 @@ def _fit_hourly(
     return payload, [str(item.message) for item in observed]
 
 
+def _training_block(context: Mapping[str, Any], index: int,
+                    gated: np.memmap | None = None) -> np.ndarray:
+    hours = int(context["hours"])
+    count = 44 if gated is not None else 43
+    block = np.empty((hours, count), dtype=np.float32)
+    block[:, :len(FORCING_FEATURE_NAMES)] = context["engineered"]
+    static = np.concatenate((context["parameters"][index], context["surface"],
+                             context["cn"][index])).astype(np.float32)
+    block[:, len(FORCING_FEATURE_NAMES):43] = static[None, :]
+    if gated is not None:
+        first = int(context["offset"]) + index * hours
+        block[:, 43] = gated[first:first + hours]
+    return block
+
+
+def _fit_hourly_mapped(
+    snapshot: CampaignSnapshot, contexts: Mapping[str, Mapping[str, Any]],
+    train: Sequence[str], stage: str, model_config: Mapping[str, Any],
+    output: Path, gated: np.memmap | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    """Two-pass train-only scaling and a single bounded mapped MLP fit."""
+    total_rows = sum(len(train) * int(contexts[site]["hours"]) for site in snapshot.sites)
+    features = 44 if stage == "SR" else 43
+    x_scaler = StandardScaler(copy=True)
+    y_scaler = StandardScaler(copy=True)
+    for site in snapshot.sites:
+        context = contexts[site]
+        start, end = context["window"]
+        with Dataset(str(snapshot.site_path(site)), "r") as ds:
+            variable = ds.variables[stage]
+            for index, member in enumerate(train):
+                truth = _science_values(variable[snapshot.member_position[member], start:end],
+                                        variable, f"{site} {stage}")
+                block = _training_block(context, index, gated)
+                require(np.all(np.isfinite(block)) and truth.shape == (context["hours"],),
+                        "hourly scaler block invalid")
+                x_scaler.partial_fit(block)
+                y_scaler.partial_fit(truth.reshape(-1, 1))
+    x_path = output / f"{stage.lower()}_X_scaled_float32.dat"
+    y_path = output / f"{stage.lower()}_y_scaled_float32.dat"
+    scaled_x = np.memmap(x_path, mode="w+", dtype=np.float32, shape=(total_rows, features))
+    scaled_y = np.memmap(y_path, mode="w+", dtype=np.float32, shape=(total_rows,))
+    for site in snapshot.sites:
+        context = contexts[site]
+        start, end = context["window"]
+        hours = int(context["hours"])
+        with Dataset(str(snapshot.site_path(site)), "r") as ds:
+            variable = ds.variables[stage]
+            for index, member in enumerate(train):
+                first = int(context["offset"]) + index * hours
+                truth = _science_values(variable[snapshot.member_position[member], start:end],
+                                        variable, f"{site} {stage}")
+                block = _training_block(context, index, gated)
+                scaled_x[first:first + hours] = x_scaler.transform(block).astype(np.float32)
+                scaled_y[first:first + hours] = y_scaler.transform(
+                    truth.reshape(-1, 1)).ravel().astype(np.float32)
+    scaled_x.flush()
+    scaled_y.flush()
+    settings = {**model_config, "hidden_layer_sizes": tuple(model_config["hidden_layer_sizes"])}
+    model = MLPRegressor(**settings)
+    with warnings.catch_warnings(record=True) as observed:
+        warnings.simplefilter("always", ConvergenceWarning)
+        model.fit(scaled_x, scaled_y)
+    payload = {"model": model, "x_mean": x_scaler.mean_, "x_scale": x_scaler.scale_,
+               "y_mean": float(y_scaler.mean_[0]), "y_scale": float(y_scaler.scale_[0])}
+    del scaled_x, scaled_y
+    x_path.unlink()
+    y_path.unlink()
+    return payload, [str(item.message) for item in observed]
+
+
 def fit_direct_chain(snapshot: CampaignSnapshot, config: Mapping[str, Any], output: Path) -> tuple[GeneralCoupledInference, dict[str, Any]]:
-    """One bounded direct-sequential fit; no search and no fixed-test target access."""
+    """One direct-sequential fit using site/member blocks and mapped hourly matrices."""
     resolved = validate_run_config(config, snapshot)
     require(not output.exists(), "fit output exists")
     output.mkdir(parents=True)
@@ -808,45 +1079,79 @@ def fit_direct_chain(snapshot: CampaignSnapshot, config: Mapping[str, Any], outp
     loaded = snapshot.load_rows(train, include_targets=True)
     spinup_fit = fit_compact_models(loaded, resolved["spinup_model_config"])
     cn_prediction = predict_compact_models(spinup_fit, loaded.X)
-    gpp_blocks, gpp_targets, sr_targets = [], [], []
+    contexts: dict[str, dict[str, Any]] = {}
     rows_by_site: dict[str, dict[str, int]] = {}
     cursor = 0
+    parameters = snapshot.parameters(train)
     for site_index, site in enumerate(snapshot.sites):
         start, end = resolved["site_windows"][site]
-        cn = cn_prediction[site_index * len(train):(site_index + 1) * len(train)]
-        block, _ = _hourly_design(snapshot, site, train, cn, start, end)
-        gpp_blocks.append(block.reshape(-1, 43))
-        gpp_targets.append(snapshot.flux_targets(site, train, "GPP", start, end).reshape(-1))
-        sr_targets.append(snapshot.flux_targets(site, train, "SR", start, end).reshape(-1))
-        rows_by_site[site] = {"start": cursor, "end": cursor + block.shape[0] * block.shape[1], "hours": end - start}
+        raw, axis = snapshot.forcing(site, end)
+        info = snapshot.time_metadata[site]
+        engineered = forcing_features(raw, axis, origin_day=int(info["origin_day"]),
+                                      origin_hour=int(info["origin_hour"]))[start:end].astype(np.float32)
+        _, _, surface = snapshot.site_context(site, include_targets=False, members=train[:1])
+        hours = end - start
+        contexts[site] = {
+            "engineered": engineered, "parameters": parameters, "surface": surface,
+            "cn": cn_prediction[site_index * len(train):(site_index + 1) * len(train)],
+            "window": (start, end), "hours": hours, "offset": cursor,
+        }
+        rows_by_site[site] = {"start": cursor, "end": cursor + len(train) * hours, "hours": hours}
         cursor = rows_by_site[site]["end"]
-    X_gpp = np.vstack(gpp_blocks)
-    y_gpp = np.concatenate(gpp_targets)
-    gpp_payload, gpp_warnings = _fit_hourly(X_gpp, y_gpp, model_config=resolved["effective_model_configs"]["gpp_model_config"], fixture_only=False)
+    gpp_payload, gpp_warnings = _fit_hourly_mapped(
+        snapshot, contexts, train, "GPP",
+        resolved["effective_model_configs"]["gpp_model_config"], output)
     gpp_temporary = {**gpp_payload, "feature_names": list(snapshot.gpp_feature_names)}
-    gpp_raw = predict_gpp_artifact(gpp_temporary, X_gpp)
-    gpp_gated = np.maximum(gpp_raw, 0.0)
-    X_sr = np.column_stack((X_gpp, gpp_gated.astype(np.float32))).astype(np.float32)
-    sr_payload, sr_warnings = _fit_hourly(X_sr, np.concatenate(sr_targets), model_config=resolved["effective_model_configs"]["sr_model_config"], fixture_only=False)
+    gated_path = output / "gpp_gated_float32.dat"
+    gated = np.memmap(gated_path, mode="w+", dtype=np.float32, shape=(cursor,))
+    for site in snapshot.sites:
+        context = contexts[site]
+        hours = int(context["hours"])
+        for index in range(len(train)):
+            first = int(context["offset"]) + index * hours
+            raw = predict_gpp_artifact(gpp_temporary, _training_block(context, index))
+            require(np.all(np.isfinite(raw)), "GPP training prediction nonfinite")
+            gated[first:first + hours] = np.maximum(raw, 0.0).astype(np.float32)
+    gated.flush()
+    sr_payload, sr_warnings = _fit_hourly_mapped(
+        snapshot, contexts, train, "SR",
+        resolved["effective_model_configs"]["sr_model_config"], output, gated)
+    del gated
+    gated_path.unlink()
     release_name = str(config["release_name"])
+    binding = {
+        "snapshot": snapshot, "release_name": release_name,
+        "training_members": train, "validation_members": tuple(config["validation_member_ids"]),
+        "fit_scope": resolved.get("fit_scope", "train_validation"),
+        "fixture_only": resolved["mode"] == "fixture_only",
+        "site_windows": resolved["site_windows"],
+    }
     artifacts = {
-        "spinup": _stage_artifact(stage="spinup", snapshot=snapshot, release_name=release_name, training_members=train, payload=spinup_fit, model_config=resolved["effective_model_configs"]["spinup_model_config"]),
-        "gpp": _stage_artifact(stage="gpp", snapshot=snapshot, release_name=release_name, training_members=train, payload=gpp_payload, model_config=resolved["effective_model_configs"]["gpp_model_config"]),
-        "sr": _stage_artifact(stage="sr", snapshot=snapshot, release_name=release_name, training_members=train, payload=sr_payload, model_config=resolved["effective_model_configs"]["sr_model_config"]),
+        "spinup": _stage_artifact(stage="spinup", payload=spinup_fit,
+                                  model_config=resolved["effective_model_configs"]["spinup_model_config"], **binding),
+        "gpp": _stage_artifact(stage="gpp", payload=gpp_payload,
+                               model_config=resolved["effective_model_configs"]["gpp_model_config"], **binding),
+        "sr": _stage_artifact(stage="sr", payload=sr_payload,
+                              model_config=resolved["effective_model_configs"]["sr_model_config"], **binding),
     }
     package = output / "artifact_package"
-    manifest = save_general_release(package, snapshot, artifacts, release_name=release_name,
-                                    provenance={"fit_mode": "direct_in_sample", "fixture_only": config["mode"] == "fixture_only", "resolved_config_sha256": _digest_json(resolved)})
+    save_general_release(package, snapshot, artifacts, release_name=release_name,
+                         provenance={"fit_mode": "direct_in_sample", "fixture_only": binding["fixture_only"],
+                                     "resolved_config_sha256": _digest_json(resolved)})
     reloaded = load_general_release(snapshot.root, package, expected_snapshot_sha256=snapshot.snapshot_sha256,
-                                    expected_split_sha256=sha256_file(snapshot.split_path), expected_manifest_sha256=sha256_file(package / "artifact_manifest.json"))
+                                    expected_split_sha256=sha256_file(snapshot.split_path),
+                                    expected_manifest_sha256=sha256_file(package / "artifact_manifest.json"))
     report = {
-        "schema": "three-stage-general-fit-report-v1", "result": "pass", "fixture_only": config["mode"] == "fixture_only",
+        "schema": "three-stage-general-fit-report-v1", "result": "pass",
+        "fixture_only": binding["fixture_only"], "fit_scope": binding["fit_scope"],
         "resolved_config": resolved, "resolved_config_sha256": _digest_json(resolved),
         "site_row_offsets": rows_by_site, "training_member_ids": list(train),
+        "validation_member_ids": list(config["validation_member_ids"]),
         "fixed_test_fit_access": False, "upstream_prediction_mode": "direct_in_sample",
-        "gpp_output_policy": GPP_POLICY, "gpp_gate_exact": bool(np.array_equal(gpp_gated, np.maximum(gpp_raw, 0.0))),
+        "gpp_output_policy": GPP_POLICY, "gpp_gate_exact": True,
         "artifact_manifest_sha256": sha256_file(package / "artifact_manifest.json"),
         "warnings": {"spinup": spinup_fit["convergence"], "gpp": gpp_warnings, "sr": sr_warnings},
+        "memory_strategy": "incremental_scalers_memmap_chunked_features_v1",
     }
     _write_json(output / "fit_report.json", report)
     return reloaded, report
@@ -864,8 +1169,28 @@ def _metrics(truth: np.ndarray, estimate: np.ndarray) -> dict[str, float | int]:
             "bias": float(residual.mean()), "residual_std": float(residual.std(ddof=0))}
 
 
+def _validate_fit_binding(engine: GeneralCoupledInference, resolved: Mapping[str, Any]) -> None:
+    manifest = engine.manifest
+    require(manifest.get("schema") == PACKAGE_V2, "evaluation requires generalized fit package")
+    expected = {
+        "release_name": resolved["release_name"],
+        "training_member_ids": list(resolved["train_member_ids"]),
+        "validation_member_ids": list(resolved["validation_member_ids"]),
+        "fit_scope": resolved.get("fit_scope", "train_validation"),
+        "fixture_only": resolved["mode"] == "fixture_only",
+        "site_windows": resolved["site_windows"],
+    }
+    for key, value in expected.items():
+        require(manifest.get(key) == value, f"artifact/evaluation {key} mismatch")
+    for stage in STAGES:
+        require(engine.artifacts[stage]["model_config"] ==
+                resolved["effective_model_configs"][f"{stage}_model_config"],
+                f"{stage} model configuration mismatch")
+
+
 def evaluate_chain(snapshot: CampaignSnapshot, engine: GeneralCoupledInference, config: Mapping[str, Any]) -> dict[str, Any]:
     resolved = validate_run_config(config, snapshot)
+    _validate_fit_binding(engine, resolved)
     members = tuple(config["validation_member_ids"])
     parameters = snapshot.parameters(members)
     rows: list[dict[str, Any]] = []
@@ -904,6 +1229,7 @@ def plot_flux_diagnostics(snapshot: CampaignSnapshot, engine: GeneralCoupledInfe
     import matplotlib.pyplot as plt
 
     resolved = validate_run_config(config, snapshot)
+    _validate_fit_binding(engine, resolved)
     members = tuple(config["validation_member_ids"])
     first_parameter = snapshot.parameters(members[:1])
     fig, axes = plt.subplots(len(snapshot.sites), 2, figsize=(12, 2.6 * len(snapshot.sites)), squeeze=False)

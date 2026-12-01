@@ -1,0 +1,16 @@
+{
+  "schema": "three-stage-iter018-config-v1",
+  "repository_root": "/xdisk/chopinsong/tianyihu/elm-olmt",
+  "plan_sha256": "4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0",
+  "output_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/three_stage_surrogate/iter018_hardening_resources",
+  "iter017_config": "/xdisk/chopinsong/tianyihu/elm-olmt/development/three_stage_surrogate/slurm/iter017/iter017_config.json",
+  "iter017_config_sha256": "dd1a1505280b20ee8effd245f05fa340e093b9491fcafb8e6d56b19e0e8533bd",
+  "fixture_output": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/three_stage_surrogate/iter018_hardening_resources/runs/fixture/attempt_1/results",
+  "benchmark_rows": [2000000, 16000000],
+  "production_ppe2_ingestion": false,
+  "production_training": false,
+  "robustness_campaign": false,
+  "release_publication": false,
+  "mcmc_execution": false,
+  "hyperparameter_tuning": false
+}

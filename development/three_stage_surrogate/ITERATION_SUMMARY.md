@@ -434,3 +434,33 @@
 - Campaign-plan amendment recommendation: `none` beyond the approved prospective revision.
   Iter017 is terminal. Production PPE2 preparation may be proposed as Iter018 only through
   a fresh consolidated package and approval.
+
+## iter018 - generalized surrogate hardening and resource characterization
+
+- Status/work type `completed` / `implementation`; objective: harden v2 scientific input,
+  artifact/configuration binding, bounded memory, and MCMC-facing prediction while preserving
+  PPE1 behavior; result `pass`, decision `generalized_hardening_validated`.
+- The separate durable campaign-plan consolidation was completed before locking Iter018 SHA-256
+  `4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0`;
+  alignment `aligned`, deviation `none`; historical iteration identities remain unchanged.
+- Four-site fixture scanned 4,037,548 scientific values, passed 22 prior and 12 new negative
+  cases, and matched 20/20 array predictions at `member_chunk=16`. PPE1 oracle reproduced
+  the exact Iter017 report hash: 45/45 comparisons, zero maximum difference at fixed
+  `rtol=atol=1e-6`; a 16-member array extension matched all five outputs.
+- Bounded 2M/16M fixture-derived GPP/SR benchmark used at most two MLP iterations;
+  batch MaxRSS `7581868K`, 2.88 GB peak scratch. Resource recommendations in
+  `summaries/iter018/resource_characterization.md` combine these observations with
+  Iter015/016 accounting; baseline and each robustness leaf 32 CPU/160 GB/24 h/100 GiB
+  scratch, `%4` only with 640 GB/400 GiB aggregate capacity; all-development refit
+  40/200/24 h/100 GiB. Allocated CPU counts mainly obtain Puma memory; effective fitting
+  used about one CPU. Full-convergence and production-row scaling remain unmeasured.
+- Independent package, fixture, parity, benchmark, resource and MCMC handoff reviews cleared
+  the gates with benchmark limitations recorded. Reviewed source manifest
+  `66074f4034dbcb691afb5fc6639ec10382611509bcd0e1aec622a5fa100573bf`.
+  Additive MCMC profile and preserved PPE1 release identities are in `summaries/iter018/`.
+- Jobs `24887259`, `24887289`, `24887363`, and `24887402` all completed `0:0` with
+  parent/batch/extern accounting; no retry or cancellation. No production PPE2 work,
+  stable release publication, MCMC merge/change/run, historical release change, push or next runtime was
+  authorized. The technical fixture does not establish production PPE2 skill.
+- Campaign-plan amendment recommendation: `none` after the separately completed revision.
+  Iter018 is terminal; no subsequent iteration is proposed or authorized.

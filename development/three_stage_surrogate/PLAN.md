@@ -11,11 +11,11 @@
 
 Develop a **single pooled surrogate system for nine NEON forest sites**—in canonical order, **ABBY, JERC, OSBS, SOAP, RMNP, TALL, TEAK, WREF, and YELL**—using the same 1,024-member, 18-parameter Owen-scrambled Sobol PPE at each site. Begin implementation, tuning, robustness testing, and integration with **ABBY and JERC**. Develop the stages sequentially—first spinup C/N, then GPP, then SR—so each stage has an independently validated data, training, artifact, and inference contract before it becomes an upstream dependency. Introduce the other seven sites only after the complete three-stage structure and reusable inference path are ready.
 
-Create a new Git branch from `pmcpu`; develop the implementation directly in the repository's established code locations (principally `model_ELM/` and root-level training scripts). Merge the tested implementation back to `pmcpu` after review. The branch provides isolation; `development/three_stage_surrogate/` is **not** a separate Python package.
+Develop the implementation on `feature/three-stage-surrogate` in the repository's established code locations (principally `model_ELM/` and root-level training scripts). Integrate tested code with `pmcpu` only after review. The branch provides isolation; `development/three_stage_surrogate/` is **not** a separate Python package.
 
 The development folder should follow the conventions of [spinup_surrogate](https://github.com/TianyiHu123/elm-olmt/tree/pmcpu/development/spinup_surrogate), [spinup_forcing_coupling](https://github.com/TianyiHu123/elm-olmt/tree/pmcpu/development/spinup_forcing_coupling) and [ELM_diagnose](https://github.com/TianyiHu123/elm-olmt/tree/feature/ELM_diagnostics/development/ELM_diagnose): a concise `README.md`, project plan, development workflow/handoff, iteration records, cumulative summaries, and iteration-specific Slurm scripts and diagnostic tools as needed. Codex and the user will decide detailed iteration procedures separately; do not duplicate the older workflows' extensive operational rules in this plan.
 
-**Data sequence and ownership:** The user owns completion of the ELM PPE simulations on Perlmutter and transfer of the required data to Puma. The user will identify the authoritative directories and necessary files under `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe_vertc`. Initial ABBY/JERC spinup preprocessing has been transferred under `spinup_preprocessing/` as described below; the remaining seven sites will be incorporated when their PPE preprocessing is complete. The surrogate campaign consumes those declared inputs; it does not infer replacements from nearby directories. At the beginning of each iteration, validate the declared data identities, site/member correspondence, required schemas, and completeness before training or evaluation. Surrogate data preparation, development, robustness runs, and evaluation take place on Puma, using `development/hpc/puma.md` as the platform reference.
+**Data sequence and ownership:** The user owns completion of the ELM PPE simulations on Perlmutter and transfer of the required data to Puma. Authoritative PPE1 inputs are declared under `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe_vertc`; the successive PPE2 campaign is under `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc`. Begin PPE2 expansion with ABBY, JERC, OSBS, and SOAP, then incorporate the remaining sites as their validated preprocessing becomes available. Each dataset needs its own declared inputs, parameter support, member population, global split, repetition design, and fixed-test policy. Configurable software must not silently carry PPE1 population or split assumptions into PPE2. The surrogate campaign consumes declared inputs and does not infer replacements from nearby directories. Before any snapshot publication, training, or evaluation, validate data identities, site/member/time correspondence, schemas, units, support, masks, and completeness. Surrogate work takes place on Puma under `development/hpc/puma.md`.
 
 **Scope:** Deterministic surrogate construction, evaluation, empirical held-out surrogate-error characterization, and reusable inference only. Optimization, MCMC implementation, prior and likelihood construction, observational-uncertainty estimation, posterior sampling, and comparison against NEON observations are outside this plan. The downstream [`MCMC_OPTIMIZATION_PLAN.md`](../mcmc_optimization/MCMC_OPTIMIZATION_PLAN.md) owns those activities. This surrogate campaign owns the model training, validation, robustness experiments, end-to-end surrogate-error estimates, and versioned inference/evaluation artifacts that the MCMC campaign consumes. Released inference must preserve and validate the 18-parameter order, bounds, transforms, and conditional C:N support recorded by the PPE design.
 
@@ -57,10 +57,9 @@ inference must apply exactly this gate before constructing SR inputs. Raw GPP pr
 retained for diagnostics, but must not be supplied to SR in this gated configuration.
 
 The initial SR stage uses **same-hour gated predicted GPP**. Alternative lagged or rolling
-predicted-GPP features may be evaluated later using development members only. Existing
-`release_0001` artifacts and the Iter014 inference validation retain their historical behavior and
-provenance; this policy applies prospectively to full-chain training and must not retroactively
-modify or reinterpret those releases.
+predicted-GPP features may be evaluated later using development members only. Previously
+published artifacts retain their historical behavior and provenance; this policy applies
+prospectively to full-chain training and must not retroactively modify or reinterpret them.
 
 ### Features and data alignment
 
@@ -73,8 +72,16 @@ modify or reinterpret those releases.
   feature requires a development-only comparison and a user-approved plan revision.
 - Keep a canonical parameter-name/order schema and explicit site/member/time identifiers. The same member ID must resolve to the **same parameter vector at every site**; account for the existing distinction between 0-based array positions and 1-based ensemble directories.
 - Permit different forcing and target windows among sites when their available forcing data differ. Within one site, all eligible members must use the same validated timestamp axis for a given hourly stage. Record each site's model window, expected and valid row counts, and any explicit gaps; never silently truncate all sites to a common window.
+- Retain the established rolling-feature calculations and the complete ordered forcing history needed to construct them. Apply configured model-window restrictions consistently to fitting, inference, evaluation, and diagnostics; a restricted model window must not discard its antecedent forcing history. Preserve historical PPE1 feature behavior.
 - Reuse one feature-engineering implementation for training and inference, with consistent feature ordering, units, timestamps, and the configured GPP output policy.
 - Support an end-to-end predictor that returns C/N, hourly GPP, and hourly SR from parameters plus site/forcing inputs, without needing ELM target outputs at inference. The hourly interface follows the existing forcing-surrogate procedure and accepts the ordered forcing history required to construct its antecedent/rolling features.
+- Preserve the batched MCMC-facing `engine.predict(...)` contract, including output fields, ordering, units, physical GPP gate, and target-free provenance. A bounded array-writing interface for large ensembles must use the same prediction logic.
+
+### Scientific data and artifact integrity
+
+- Validate scientific inputs in bounded chunks before publishing a snapshot. Check parameter support; required variables, dimensions, and units; the full-profile C/N target definition; site/member/time alignment; masks, fill values, finiteness, and positive C/N stocks. An invalid row or incomplete scan blocks publication.
+- Bind each fitted stage and release to the actual training members, excluded validation members, configured site model windows, source snapshot and split, fit scope, and fixture or production status. Evaluation must verify these identities and reject a different repetition or fit scope. Publication must verify all-development training and prohibit fixture artifacts or mislabeled releases.
+- Preserve hash-inventoried snapshots, stage artifacts, release manifests, and target-free compatibility evidence. A new implementation profile for downstream MCMC must be separately validated while historical release and implementation identities remain intact.
 
 **Generalization target:** New PPE parameter vectors at the **nine modeled sites**, not unseen sites.
 
@@ -173,7 +180,7 @@ Do **not** implement cross-fitting in the first version. Instead, separate **ups
 
 Initially build on the existing MLP training and scaler infrastructure, with stage-specific model configurations. Use member-grouped validation for tuning, and ensure scalers or data-dependent feature selection do not learn from validation members. The existing row-based `GridSearchCV` splits and MLP internal early stopping warrant particular attention. Avoid repeated large hyperparameter searches inside every robustness repetition; establish candidate configurations using the development pool, then compare reproducibly.
 
-The hourly nine-site training matrix may be very large. Retain or adapt memory-aware data preparation/memmap approaches without accidentally using legacy feature matrices populated with **true** ELM spinup inputs.
+The hourly multi-site training matrix may be very large. Use bounded feature construction and prediction, incremental scaler fitting, and memory-mapped matrices where needed. Derive row counts and offsets from the declared member populations and site windows. Account for internal fitting allocations and measured peak memory; mapping feature arrays alone does not bound the MLP fit. Do not use legacy feature matrices populated with **true** ELM spinup inputs.
 
 ---
 
@@ -227,128 +234,79 @@ Cross-fitting, if explored later, should be compared to the direct method on mat
 
 ---
 
-## 4. Proposed code and development structure
+## 4. Code and development structure
 
 ### 4.1 Main repository implementation
 
-Work directly in the existing source tree **on the new development branch**:
+Maintain the shared member manifest, data validation, stage fitting, upstream-feature
+generation, coupled inference, evaluation, and versioned artifact contracts in the normal
+repository source tree on the development branch. Reuse the existing spinup and forcing
+implementations where their scientific and interface contracts agree. Keep preparation,
+fitting, inference, and evaluation on the same feature recipes and site windows. Preserve
+historical readers and releases while adding validated profiles for new implementations.
+Use focused tests for member isolation, scientific input rejection, upstream-feature
+provenance, bounded prediction, and deterministic release replay. These are responsibility
+boundaries, not mandatory file or class names.
 
-| Existing area | Proposed work |
-| --- | --- |
-| `model_ELM/surrogate_NN_Spinup.py` | Reuse spinup preparation/fit/predict; integrate explicit global member splitting and suitable model interfaces. |
-| `model_ELM/surrogate_NN_Forcing.py` | Reuse forcing loading/features and hourly modeling; implement consistent timestamp-based DOY features and predicted-upstream input handling. |
-| `model_ELM/surrogate_forcing_multicase.py` | Reuse pooled multi-case preparation where suitable. |
-| `model_ELM/spinup_surrogate_artifact.py`, `model_ELM/forcing_surrogate_artifact.py` | Reuse compatible artifact schema/validation concepts; require explicit soil-only full-profile target definitions and uncertainty-diagnostic provenance while preserving the two-output spinup contract. |
-| `model_ELM/coupled_surrogate.py` | Review existing spinup → SR inference for reusable interfaces, while preserving existing behavior. |
-| Repository-root `train_surrogate_*.py` scripts | Preserve existing entry points; add dedicated stage training, prediction, and evaluation CLIs where useful. |
-| `tests/` | Add focused pipeline, global-split, upstream-feature, and inference tests. |
+### 4.2 Development records
 
-Possible **new reusable modules within `model_ELM/`**, subject to Codex's review of existing functionality:
-
-- **Global member split/manifest support**, shared by stages.
-- **Three-stage pipeline orchestration**, for sequential fit and inference.
-- **Upstream prediction feature generation**, initially direct/in-sample, with an OOF extension interface.
-- **Common pipeline evaluation and bundle serialization**, including reusable per-site/per-resolution residual and uncertainty-summary provenance where existing utilities are insufficient.
-
-These are *responsibility boundaries*, not a mandatory list of new files or class names. Prefer reusing existing functions and avoiding unnecessary wrappers or duplicate abstractions.
-
-### 4.2 Development records only under `development/`
-
-Model the new workflow folder on the two previous projects:
-
-```text
-development/three_stage_surrogate/
-├── README.md
-├── PLAN.md
-├── WORKFLOW.md
-├── ITERATION_SUMMARY.md
-├── registry.csv
-├── handoff/
-│   └── CURRENT.md
-├── iterations/
-│   └── README.md
-├── summaries/
-│   └── README.md
-├── slurm/
-│   └── README.md
-├── tools/
-│   └── README.md
-└── templates/
-    ├── current-handoff.md
-    └── iteration.md
-```
-
-This folder holds **iteration records, HPC job scripts, diagnostics, and development-specific tools**, not the core surrogate library. Initialize it in a `not_initialized` / `pre_kickoff` state without an `iter001.md`, `slurm/iter001/`, or `summaries/iter001/` directory. Create iteration-specific material only after approval of that iteration's complete kickoff package. Add optional shared folders such as `configs/`, `manifests/`, or `schemas/` only when an approved iteration produces genuinely reusable material that does not belong in the main source tree.
+`development/three_stage_surrogate/` holds the campaign plan, workflow, handoff, iteration
+records, compact evidence, HPC scripts, diagnostics, and development-specific tools. Core
+surrogate code belongs in the normal source tree. The workflow governs iteration initialization,
+execution authority, evidence, and closeout; this plan supplies scientific direction only.
 
 ### 4.3 Suggested development progression
 
-1. **Branch and project scaffold:** Create the branch from `pmcpu`; initialize the development records in the pre-kickoff state; inspect/reuse existing surrogate code.
-2. **Iter001 data initialization:** Validate and record the declared transferred ABBY/JERC inputs, including the two authoritative spinup-preprocessing NetCDF files; exact PPE design and parameter/member mapping; settled soil-only full-profile restart targets; site-specific forcing/GPP/SR time axes; established feature inputs; units, schemas, coverage, and eligible members. Create the deterministic 819/205 split and a reusable no-training data-contract validator. Do not train a surrogate in this iteration.
-3. **Two-site spinup baseline:** Implement the pooled ABBY/JERC spinup C/N loader, fixed feature
+1. **Data contracts:** Validate declared inputs, exact PPE design and parameter/member mapping,
+   settled soil-only full-profile restart targets, site-specific forcing/GPP/SR time axes,
+   feature inputs, units, schemas, coverage, and eligible members. Establish each dataset's
+   deterministic global split and reusable data-contract validation before training.
+2. **Two-site spinup baseline:** Implement the pooled ABBY/JERC spinup C/N loader, fixed feature
    schema, training, flexible member prediction, versioned development artifact, physical/log
    evaluation, and package validation. Use development members only: a small integration smoke
    fit followed by one synchronized 655-member fit / 164-member validation baseline. Judge this
-   step on technical/package gates, not a performance threshold. Do not fit all 819 members or
-   publish the downstream C/N handoff in this step.
-4. **Spinup configuration finalization and handoff:** Use only held-out development evidence to
+   step on technical/package gates, not a performance threshold. Keep release fitting and the
+   downstream C/N handoff separate from baseline selection.
+3. **Spinup configuration finalization and handoff:** Use only held-out development evidence to
    decide whether a separate spinup-configuration experiment is needed. Once frozen, refit the
    selected spinup configuration on all 819 development members, publish its validated artifact,
    and generate one consistently in-sample predicted C/N handoff for GPP development.
-5. **Two-site GPP development:** Build, validate, and if necessary tune the pooled hourly GPP
+4. **Two-site GPP development:** Build, validate, and if necessary tune the pooled hourly GPP
    stage using the frozen spinup artifact and predicted C/N handoff. Preserve timestamp-aware
    feature construction and a flexible deterministic inference interface before publishing the
    full-development gated predicted GPP handoff needed by SR, with the physical-unit gate and
    `gpp_output_policy="hard_zero_v1"` recorded in configuration and artifact provenance.
-6. **Two-site SR development, configuration selection, and three-stage integration:** Build the
+5. **Two-site SR development, configuration selection, and three-stage integration:** Build the
    pooled hourly SR stage from predicted C/N and same-hour gated predicted GPP, validate deterministic
    spinup -> GPP -> SR inference without ELM upstream outputs, and freeze an SR configuration using
    development-only member-grouped evidence. Based on the completed spinup and GPP implementation
    and search evidence, this step may combine structure/smoke validation and configuration
-   selection in one bounded iteration, provided the technical prerequisite and pre-locked search
-   requirements above are satisfied. Keep all-819 SR release fitting, robustness uncertainty, and
-   fixed-test evaluation outside that combined iteration.
-7. **Two-site tuning and robustness:** Settle remaining full-chain choices within the development
+   selection when the technical prerequisite and pre-locked search requirements above are
+   satisfied. Keep release fitting, robustness uncertainty, and fixed-test evaluation separate.
+6. **Two-site tuning and robustness:** Settle remaining full-chain choices within the development
    pool; complete the required 20 synchronized robustness repetitions; evaluate full-chain
    hourly/daily flux residuals and the declared spinup targets; and publish the reusable
    surrogate-error handoff with its limitations.
-8. **Two-site fixed test:** Freeze and refit the selected chain on all 819 development members,
+7. **Two-site fixed test:** Freeze and refit the selected chain on all 819 development members,
    then perform the simple 205-member ABBY/JERC test without tuning from its results.
-9. **Nine-site expansion:** As the user supplies the remaining transferred sites, extend and
-   validate the data contract without changing established ABBY/JERC identities; then scale
-   preparation, fitting, and development-only robustness to all nine sites.
-10. **Nine-site fixed-test evaluation and release:** Refit the frozen nine-site chain on the 819
+8. **Successive PPE and multi-site expansion:** Validate each new dataset's support, member
+   population, split, and site/time contracts independently. Extend from ABBY/JERC to
+   OSBS/SOAP and then the remaining sites as declared inputs become available. Preserve
+   earlier dataset and artifact identities while scaling preparation, fitting, and
+   development-only robustness to all nine sites.
+9. **Nine-site fixed-test evaluation and release:** For the PPE1 design, refit the frozen nine-site chain on the 819
     development members, evaluate the reused 205-member fixed test with the required disclosure,
     and produce reusable deterministic model artifacts plus site-specific flux and paired
     full-profile C/N uncertainty diagnostics.
-11. **Integration:** Review implementation and tests, then merge validated code from the
+10. **Integration:** Review implementation and tests, then merge validated code from the
     development branch back to `pmcpu`.
 
-A later **cross-fitting experiment** can be added as a separate development iteration if validation suggests meaningful train/inference mismatch.
+A later **cross-fitting experiment** can be added when development validation suggests meaningful train/inference mismatch. Generalized preparation, fitting, evaluation, release, and inference require technical validation against historical PPE1 prediction behavior and configured multi-site fixtures.
 
-### Prospective amendment after the Iter016 coupled release (2026-11-30)
-
-The completed ABBY/JERC PPE1 iterations and their locked plan identities remain historical. Before
-additional production data work, Iter017 is a bounded technical iteration to generalize the
-existing preparation, direct sequential training, evaluation, release, and coupled inference paths.
-It validates existing PPE1 release prediction parity and a small synthetic four-site fixture with
-different site time periods. It preserves the current 18-parameter supported schema, 25/43/44
-feature recipes, model defaults, global member split isolation, and physical-unit `hard_zero_v1`
-GPP policy. It does not prepare production PPE2 data, refit a production model, run a robustness
-campaign, change prior or likelihood logic, or run MCMC.
-
-The next production input campaign is PPE2 under
-`/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc`, beginning with ABBY, JERC,
-OSBS, and SOAP. Iter018 will separately plan and validate production PPE2 preparation. Production
-training and evaluation require later iterations with their own approved member population,
-split/repetition design, resources, and fixed-test policy; configurable software defaults must not
-silently change the approved PPE1 1,024 / 819 / 205 and 655 / 164, 20-repetition designs. The
-remaining sites and any PPE1 nine-site expansion retain the same separate planning requirement.
-
-Iter017 also documents a stable target-free coupled prediction interface and a validated
-implementation-identity handoff for the independent `feature/mcmc-optimization` branch. Actual
-branch integration, MCMC adapter changes, and MCMC execution remain in that campaign. Any MCMC
-consumer must continue checking PPE1 release, snapshot, split, uncertainty, and implementation
-identities until a separately validated compatibility profile is approved there.
+The independent MCMC campaign owns branch integration, adapter changes, prior/release
+compatibility decisions, observation-time mapping, and MCMC execution. Any consumer must
+continue checking the applicable release, snapshot, split, uncertainty, and implementation
+identities until a new compatibility profile is separately validated there.
 
 ---
 
