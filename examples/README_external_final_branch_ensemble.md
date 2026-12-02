@@ -14,6 +14,17 @@ matrix and `nsamples=1024` remain unchanged when `selected_members` names a
 small pilot subset. Omit `selected_members` to run all rows. Never use a
 campaign runroot inside the original PPE2 root.
 
+For full PPE2 production set `source_root`, `production_root`, and
+`require_full_population=True`. The manifest must contain every original
+`g00001`–`g01024` row, with each source exactly at
+`source_root/<site>/UQ/<refcase>/<member_id>`. Resolved aliases, swapped
+member directories, duplicate sources and wrong site/case paths fail before
+case creation. `protected_roots` lists prior accepted directories that the
+new case/build/run targets cannot overlap. Targets must be separate children
+of the isolated `production_root`; symlink resolution is checked before any
+member staging. The original PPE2 parameter list and full Sobol matrix paths
+are required when `source_root` is set.
+
 The selected original member must have its dated ELM `.elm.r`, coupler `.cpl.r`,
 DATM `.datm.rs1.bin`, ELM `.elm.rh0` and `.elm.rh1`, and source
 `rpointer.lnd`, `rpointer.drv`, and two-line
@@ -40,6 +51,11 @@ population production, use the original regular-QOS packing strategy and
 appropriate `np_ensemble` (initially 512 subject to node capacity).
 Shared-QOS branch scripts use the configured walltime for each stage directly;
 set a realistic margin for member execution and required postprocessing.
+On current Perlmutter CPU nodes, 256 hardware threads correspond to 128
+physical cores. Set `slots_per_node=128` for one rank per member; a 512-member
+concurrency target then requests four nodes. Set `postproc_workers` from the
+available memory and I/O capacity; eight is the initial bounded production
+value.
 
 `[spinup_postprocessing]` controls the spinup h1 driver tape and per-variable
 products; `[postprocessing]` keeps its historical meaning. In this workflow,
@@ -52,6 +68,26 @@ boundary record and terminal-boundary file by their intervals. Native history
 files remain intact. Pilot pickle outputs have selected columns labeled by
 their original `gNNNNN` IDs and sample rows; the full sample matrix is still
 used to construct member parameters.
+
+The opt-in `per_variable_only=True` setting writes and validates every
+requested run-folder NetCDF while keeping the case pickle's full parameter
+matrix and original member labels. Its `output` dictionary contains no large
+aggregate time-series arrays. This is appropriate when downstream readers
+consume per-variable NetCDF and restarts, as the EFC predictor and C/N
+preprocessor do. Native units and full vertical dimensions stay in NetCDF.
+The default aggregate pickle behavior remains unchanged.
+
+For a completed strict branch ensemble, run `manage_ensemble.py --case CASE
+--postproc_only --n_postproc_workers N` in an appropriately resourced job.
+Recovery first checks each member's readable ELM/coupler/DATM terminal set and
+the matching successful coupler termination log. It never launches ELM or
+stages a new run directory. A complete existing per-variable file is reused
+only after its exact noleap physical-hour grid, native end timestamps,
+variable dimensions/units, and source/member metadata match the native tape.
+An invalid file is regenerated through private temporary paths and replaced
+only after the new file validates. Native histories and other products remain
+untouched. Normal fresh model runs still require a successful process exit
+and newly written terminal states.
 
 Use `--prepare-only` to generate CIME cases, namelists, pickle metadata and
 ensemble Slurm scripts without submission. Inspect the effective XML,

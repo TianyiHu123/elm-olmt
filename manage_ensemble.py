@@ -1,11 +1,13 @@
 #!/usr/bin/env python
-import sys,os, time
+import sys,os, time, glob
 import numpy as np
 import subprocess
 import pickle
+import re
 import model_ELM
 from netCDF4 import Dataset
 from model_ELM.ensemble import _wrap_e3sm_stdio as wrap_e3sm_stdio
+from model_ELM.branch_ensemble import extract_bounded_history
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from optparse import OptionParser
 
@@ -40,7 +42,8 @@ def pmcpu_member_resources(n_nodes):
     per physical core (128/node).
     """
     np_ranks = max(int(mycase.np), 1)
-    npernode = int(getattr(mycase, 'npernode', 256) or 256)
+    npernode = int(getattr(mycase, 'ensemble_slots_per_node', 0) or
+                   getattr(mycase, 'npernode', 256) or 256)
     return max(1, npernode // np_ranks)
 
 def get_node_submit(pactive,process_nodes,mynodes):
@@ -85,6 +88,26 @@ def check_run_success(n, case=None, started_ns=None):
     success=True
     return success
 
+
+def require_completed_member(case, n):
+    """Recovery gate: complete component state plus the retained CPL exit log."""
+    if not check_run_success(n, case=case):
+        raise RuntimeError('no readable completed component restarts for '+f'g{n:05d}')
+    rundir = os.path.join(case.runroot,'UQ',case.casename,f'g{n:05d}')
+    stamp = f'{case.startyear+case.run_n:04d}0101'
+    terminal = os.path.join(rundir,case.casename+'.cpl.r.'+
+                            f'{case.startyear+case.run_n:04d}-01-01-00000.nc')
+    for log in sorted(glob.glob(os.path.join(rundir,'cpl.log.*')),reverse=True):
+        if os.stat(log).st_mtime_ns < os.stat(terminal).st_mtime_ns:
+            continue
+        with open(log,'rb') as handle:
+            handle.seek(max(0,os.stat(log).st_size-65536))
+            tail=handle.read().decode('utf-8',errors='replace')
+        if ('SUCCESSFUL TERMINATION OF CPL7-e3sm' in tail and
+                re.search(r'at YMD,TOD\s*=\s*'+stamp+r'\s+0\b',tail)):
+            return log
+    raise RuntimeError('no matching successful coupler termination evidence for '+f'g{n:05d}')
+
 def active_processes(processes,process_jobnum,process_hang):
     """Returns the number of processes that are still running."""
     pactive=[]
@@ -106,6 +129,15 @@ def postprocess_one_member(ens_num):
     case = _WORKER_CASE
     member_out = {}
     taxis = None
+    if getattr(case, 'per_variable_only', False):
+        if any('_pft' in v for v in case.postproc_vars):
+            raise ValueError('per-variable-only mode requires direct h1 variable names')
+        rundir=os.path.join(case.runroot,'UQ',case.casename,f'g{ens_num:05d}')
+        policy='reuse_or_repair' if getattr(case,'postproc_recovery',False) else 'error'
+        for variable in case.postproc_vars:
+            extract_bounded_history(rundir,case.casename,variable,1,
+                case.postproc_startyear,case.postproc_endyear,existing=policy)
+        return ens_num, member_out, taxis
     if (case.postproc_vars != []):
         for v in case.postproc_vars:
           hnum=1
@@ -139,6 +171,9 @@ def run_parallel_postprocess(n_workers):
     print('All '+str(len(members))+' selected ensemble members succeeded; '
           'postprocessing with '+str(n_workers)+' workers')
     mycase.output = {}
+    if getattr(mycase, 'per_variable_only', False):
+        print('Per-variable-only mode: retaining NetCDF products and metadata; '
+              'no aggregate time-series arrays in the case pickle')
     if getattr(mycase, 'strict_member_paths', False):
         mycase.output_member_ids = [f'g{n:05d}' for n in members]
         mycase.output_sample_rows = members[:]
@@ -158,6 +193,20 @@ def run_parallel_postprocess(n_workers):
                 mycase.output[var_out][:,output_column[ens_num]] = values_out
             if (taxis is not None):
                 mycase.output['taxis'] = taxis
+
+
+def run_postprocessing_only(case, n_workers):
+    """Recover derived products without launching or staging any model step."""
+    global mycase
+    if not getattr(case, 'strict_member_paths', False):
+        raise ValueError('explicit safe recovery requires a strict branch ensemble')
+    mycase=case
+    selected=list(getattr(case,'selected_members',range(1,case.nsamples+1)))
+    for n in selected:
+        require_completed_member(case,n)
+    case.postproc_recovery=True
+    run_parallel_postprocess(n_workers)
+    case.create_pkl(outdir=case.OLMTdir+'/pklfiles/')
 
 def main():
     global mycase, processes
@@ -184,6 +233,10 @@ def main():
     else:
         print(mycase.output)
         print(mycase.postproc_freq)
+        return
+
+    if options.postproc_only and getattr(mycase,'strict_member_paths',False):
+        run_postprocessing_only(mycase,options.n_postproc_workers)
         return
 
     processes=[]

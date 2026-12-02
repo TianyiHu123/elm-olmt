@@ -4,7 +4,8 @@ import os, sys, csv, time, math, shutil, re
 import numpy as np
 import datetime
 import matplotlib.pyplot as plt
-from .branch_ensemble import stage_branch_member, require_dependent_finidat
+from .branch_ensemble import (stage_branch_member, require_dependent_finidat,
+                              assert_safe_branch_paths)
 
 def _walltime_to_seconds(walltime):
     if isinstance(walltime, (int, float)):
@@ -152,13 +153,16 @@ def create_ensemble_script(self, walltime=None):
     softenv.close()
     self.npernode=int(self.xmlquery('MAX_TASKS_PER_NODE'))
     np_ranks = max(int(self.np), 1)
+    slots = int(getattr(self, 'ensemble_slots_per_node', 0) or self.npernode)
+    if slots > self.npernode:
+        raise ValueError('requested physical member slots exceed CIME MAX_TASKS_PER_NODE')
     # AD-style layout: --ntasks=np_ensemble, 1 CPU per member, no SMT hint.
     # On Perlmutter that yields 128 runnable members per node.
-    nnodes = int(np.ceil((self.np_ensemble*np_ranks)/max(self.npernode, 1)))
+    nnodes = int(np.ceil((self.np_ensemble*np_ranks)/max(slots, 1)))
     timestr = _ensemble_slurm_time(self, walltime=walltime)
     print('Ensemble walltime: '+timestr)
     print('Ensemble layout: nodes='+str(nnodes)+
-          ' slots_per_node='+str(self.npernode)+
+          ' slots_per_node='+str(slots)+
           ' cpus_per_task=1 (AD-style)')
     myfile = open('case.submit_ensemble','w')
     myfile.write('#!/bin/bash -e\n\n')
@@ -199,7 +203,9 @@ def create_ensemble_script(self, walltime=None):
     # Tianyi Hu activate conda environment
     myfile.write('conda activate '+self.OLMT_condaenv+'\n')
     # Tianyi Hu activate conda environment
-    myfile.write('./manage_ensemble.py --case '+self.casename+'\n')
+    workers = int(getattr(self,'postproc_workers',32))
+    myfile.write('./manage_ensemble.py --case '+self.casename+
+                 ' --n_postproc_workers '+str(workers)+'\n')
      # Tianyi Hu added to remove slurm.out because it is too big #
     myfile.write('[ $? -eq 0 ] && rm -v '+self.runroot+'/slurm_error_${SLURM_JOB_ID}.*\n')
     # myfile.write('cd '+self.caseroot+'/'+self.casename+'\n')
@@ -332,6 +338,10 @@ def ensemble_copy(self, ens_num):
   orig_dir_real = os.path.realpath(orig_dir)
   ens_dir  = str(os.path.abspath(self.runroot)+'/UQ/'+self.casename+'/g'+gst[1:])
   if getattr(self, 'branch_manifest', None) or getattr(self, 'strict_member_paths', False):
+    if getattr(self, 'branch_source_root', None):
+      assert_safe_branch_paths([ens_dir], self.branch_source_root,
+          getattr(self, 'branch_protected_roots', ()),
+          production_root=getattr(self, 'branch_production_root', None))
     if os.path.exists(ens_dir) and os.listdir(ens_dir):
       raise RuntimeError('refusing populated ensemble member directory: '+ens_dir)
     if getattr(self, 'branch_manifest', None):

@@ -6,7 +6,29 @@ import os, glob
 import numpy as np
 import configparser
 import argparse
-from model_ELM.branch_ensemble import member_numbers, load_branch_manifest
+from model_ELM.branch_ensemble import (member_numbers, load_branch_manifest,
+                                        assert_safe_branch_paths)
+
+
+def resolve_external_mode(external_init):
+    """Keep the legacy omitted-mode startup default in every driver branch."""
+    mode = str(external_init.get('mode', 'startup_finidat'))
+    external_init['mode'] = mode
+    return mode
+
+
+def validate_branch_sample_shape(samples, nparms, nsamples, is_branch):
+    """Require the complete original matrix only in the new branch workflow."""
+    if is_branch and np.shape(samples) != (int(nparms), int(nsamples)):
+        raise ValueError('sample matrix shape does not match original parameter rows')
+
+
+def reject_existing_branch_targets(caseroot, runroot, casename):
+    for target in (os.path.join(caseroot,casename),
+                   os.path.join(runroot,casename),
+                   os.path.join(runroot,'UQ',casename)):
+        if os.path.lexists(target):
+            raise FileExistsError('refusing existing strict branch case/run target: '+target)
 
 def load_config(config_file):
     """Load configuration from file and return as dictionary"""
@@ -353,7 +375,7 @@ def main():
     if 'external_initialization' in cfg:
         external_init = cfg['external_initialization'].copy()
         ext_stage = str(external_init.get('target_stage', 'transient'))
-        ext_mode  = str(external_init.get('mode', 'startup_finidat'))
+        ext_mode  = resolve_external_mode(external_init)
         ext_finidat = str(external_init.get('finidat', ''))
         if ext_mode == 'branch' and ext_stage == 'final_spinup':
             if not parm_list or nyears_ad != 0 or nyears_final <= 0 or nyears_trans <= 0:
@@ -362,14 +384,35 @@ def main():
                 raise ValueError('external final_spinup branch currently requires one site per config')
             if any('restart_' in k or 'INI' in k for k in case_options):
                 raise ValueError('restart_* and INI changes are unsafe with external branch state')
-            if str(cfg.get('machine', {}).get('runroot', '')).startswith(
-                    '/pscratch/sd/t/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc'):
-                raise ValueError('campaign runroot must be separate from original PPE2')
             refcase = str(external_init.get('refcase', ''))
             refdate = str(external_init.get('refdate', ''))
             manifest_path = str(external_init.get('member_manifest', ''))
+            source_root = str(external_init.get('source_root', ''))
+            full_population = bool(external_init.get('require_full_population', False))
+            production_root = str(external_init.get('production_root', ''))
+            protected_roots = [p.strip() for p in
+                    str(external_init.get('protected_roots','')).split(',') if p.strip()]
+            if full_population and (int(nsamples) != 1024 or not source_root or not production_root):
+                raise ValueError('full PPE2 production requires 1024 rows, source_root, and production_root')
+            if not os.path.isfile(parm_list) or not os.path.isfile(ensemble_file):
+                raise ValueError('branch requires existing original parameter list and full sample matrix')
+            if source_root:
+                source_params = os.path.join(source_root,'params')
+                if (os.path.realpath(parm_list) != os.path.realpath(os.path.join(source_params,'NEON_ppe2_vertc_parmfile')) or
+                    os.path.realpath(ensemble_file) != os.path.realpath(os.path.join(source_params,'sobol18_1024.txt'))):
+                    raise ValueError('branch PPE2 parameter list/matrix must be the original source files')
             branch_manifest = load_branch_manifest(manifest_path, refcase, refdate,
-                                                    int(nsamples), selected_members)
+                    int(nsamples), selected_members, source_root=source_root or None,
+                    site=sites[0] if source_root else None,
+                    require_complete=full_population)
+            if not source_root:
+                source_root = str(next(iter(branch_manifest.values())))
+                source_root = str(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(source_root)))))
+            assert_safe_branch_paths((caseroot,runroot,exeroot), source_root,
+                    protected_roots, production_root=production_root or None)
+            external_init['source_root'] = source_root
+            external_init['protected_roots'] = protected_roots
+            external_init['production_root'] = production_root
             if int(nyears_final) % int(nyear_spinup_cycle):
                 raise ValueError('branch length must be a whole forcing cycle; no silent rounding')
         elif (ext_mode != 'startup_finidat'):
@@ -615,6 +658,14 @@ def main():
             cases[c].strict_member_paths = True
             cases[c].selected_members = selected_members
             cases[c].ensemble_memory = str(cfg['ensemble'].get('memory', ''))
+            cases[c].per_variable_only = bool(cfg['ensemble'].get('per_variable_only', False))
+            cases[c].postproc_workers = int(cfg['ensemble'].get('postproc_workers', 8))
+            cases[c].ensemble_slots_per_node = int(cfg['ensemble'].get('slots_per_node',128))
+            if cases[c].postproc_workers < 1 or cases[c].ensemble_slots_per_node < 1:
+                raise ValueError('postproc_workers and slots_per_node must be positive')
+            cases[c].branch_source_root = external_init['source_root']
+            cases[c].branch_protected_roots = external_init['protected_roots']
+            cases[c].branch_production_root = external_init['production_root']
         #Save the other site names in first site's cases (for use in multi-site calibration)
         if site == sites[0]:
             cases[c].all_sites = [s for s in sites]
@@ -623,6 +674,8 @@ def main():
 
         # Create the case
         casename = case_names[site_s]+"_"+cases[c].compset+mysuffix
+        if branch_manifest is not None:
+            reject_existing_branch_targets(caseroot,runroot,casename)
         print('Creating case: '+casename+'\n')
         cases[c].create_case(casename=casename, walltime=walltime[c])
         cases[c].case_options={}
@@ -756,8 +809,8 @@ def main():
                 # Use the ensemble file for subsequent cases and sites
                 cases[c].setup_ensemble(parm_list=parm_list,np_ensemble=np_ensemble,nsamples=nsamples, \
                     ensemble_file = ensemble_file, obs=cases[c].obs, obs_err=cases[c].obs_err)
-            if cases[c].samples.shape != (cases[c].nparms_ensemble, int(nsamples)):
-                raise ValueError('sample matrix shape does not match original parameter rows')
+            validate_branch_sample_shape(cases[c].samples, cases[c].nparms_ensemble,
+                                         nsamples, branch_manifest is not None)
         if ('20TR' in compsets[c] and not use_fates):
             # Get the dynamic PFT data
             cases[c].mask_grid = cases[0].mask_grid          #Get the mask from the first case
