@@ -27,6 +27,18 @@ def set_histvars(self,spinup=-1,hist_mfilt=-9999,hist_nhtfrq=-9999):
       #    var_list_spinup.append('C14_TOTVEGC')
       if (not 'ECA' in self.compset and not 'ELMBC' in self.compset):
         var_list_spinup.extend(['SOIL4C'])
+      if getattr(self, 'branch_manifest', None):
+        # Native preparation needs annual C/N stocks and a separate hourly,
+        # full-depth driver tape throughout the additional spinup.
+        annual = ','.join("'"+v+"'" for v in dict.fromkeys(var_list_spinup))
+        hourly = ','.join("'"+v.split('_pft')[0]+"'" for v in self.postproc_vars)
+        self.customize_namelist(variable='hist_empty_htapes',value='.true.')
+        self.customize_namelist(variable='hist_fincl1',value=annual)
+        self.customize_namelist(variable='hist_fincl2',value=hourly)
+        self.customize_namelist(variable='hist_dov2xy',value='.true.,.true.')
+        self.customize_namelist(variable='hist_mfilt',value='1,8760')
+        self.customize_namelist(variable='hist_nhtfrq',value='-8760,-1')
+        return
       vst = ''
       for v in var_list_spinup:
         vst=vst+"'"+v+"',"

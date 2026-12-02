@@ -3,6 +3,7 @@ import xarray as xr
 import re,os,glob
 import numpy as np
 import matplotlib.pyplot as plt
+from .branch_ensemble import extract_bounded_history
 
 def do_dailytomonthly(values):
     dayspermonth=[31,28,31,30,31,30,31,31,30,31,30,31]
@@ -248,31 +249,35 @@ def postprocess(self, var, index=0, gindex=0, startyear=-1, endyear=9999, hnum=0
       nperyear=12
     else:
       nperyear = abs(8760/hist_nhtfrq)
-    file_list_all = np.sort(glob.glob(self.casename+'.elm.h'+str(hnum)+'.*.nc'))
-    file_list = []
-    #Filter the requested years
-    for f in file_list_all:
-        if (hist_nhtfrq == 0):
-            yr = int(f.split('-')[-2][-4:])
-        else:
-            yr = int(f.split('-')[-4][-4:])
-        if (startyear < 0):
-            startyear = yr
+    if getattr(self, 'strict_member_paths', False) and hist_nhtfrq == -1:
+        extract_bounded_history(rundir, self.casename, var.split('_pft')[0],
+                                hnum, startyear, endyear)
+    else:
+        file_list_all = np.sort(glob.glob(self.casename+'.elm.h'+str(hnum)+'.*.nc'))
+        file_list = []
+        # Legacy extraction path retained for ordinary OLMT cases.
+        for f in file_list_all:
+            if (hist_nhtfrq == 0):
+                yr = int(f.split('-')[-2][-4:])
+            else:
+                yr = int(f.split('-')[-4][-4:])
+            if (startyear < 0):
+                startyear = yr
+            if (endyear >= 9999):
+                lastyr = yr
+            if (yr >= startyear and yr <= endyear):
+                file_list.append(f)
         if (endyear >= 9999):
-            lastyr = yr
-        if (yr >= startyear and yr <= endyear):
-            file_list.append(f)
-    if (endyear >= 9999):
-        endyear=lastyr
-        if (nperyear != 12):
-          #If not monthly files, ignore the last file (it only represents a single timestep)
-          file_list = file_list[:-1]
-    os.system('ncrcat -O -v '+var.split('_pft')[0]+' '+' '.join(file_list)+' '+var+'.nc')
+            endyear=lastyr
+            if (nperyear != 12):
+              file_list = file_list[:-1]
+        os.system('ncrcat -O -v '+var.split('_pft')[0]+' '+' '.join(file_list)+' '+var+'.nc')
     myoutput = Dataset(var+'.nc','r')
     units = myoutput[var.split('_pft')[0]].units
     #change flux units
     factor = 1.0
-    if (units == 'gC/m^2/s' or units == 'gN/m^2/s' or units == 'gP/m^2/s'):
+    if (not getattr(self, 'strict_member_paths', False) and
+            (units == 'gC/m^2/s' or units == 'gN/m^2/s' or units == 'gP/m^2/s')):
         nutrient = units[1]
         if annualmean:
             units = 'g'+nutrient+'/m^2/yr'
@@ -280,7 +285,7 @@ def postprocess(self, var, index=0, gindex=0, startyear=-1, endyear=9999, hnum=0
         else:
             units = 'g'+nutrient+'/m^2/day'
             factor = 24*3600
-    if (units == 'mm/s'):
+    if (not getattr(self, 'strict_member_paths', False) and units == 'mm/s'):
         if annualmean:
             units = 'mm/yr'
             factor = 24*3600*365.

@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 
-import os, sys, csv, time, math
+import os, sys, csv, time, math, shutil, re
 import numpy as np
 import datetime
 import matplotlib.pyplot as plt
+from .branch_ensemble import stage_branch_member, require_dependent_finidat
 
 def _walltime_to_seconds(walltime):
     if isinstance(walltime, (int, float)):
@@ -46,7 +47,8 @@ def _wrap_e3sm_stdio(exe_cmd, error_log=E3SM_ERROR_LOG):
 def _is_transient_ensemble_case(case):
     name = str(getattr(case, 'casename', ''))
     compset = str(getattr(case, 'compset', ''))
-    return ('20TR' in name or '20TR' in compset or 'trans' in name or 'phase2' in name)
+    return ('20TR' in compset or 'phase2' in name or
+            (not getattr(case, 'branch_manifest', None) and 'trans' in name))
 
 def _ensemble_slurm_time(case, walltime=None):
     if case.queue == 'debug':
@@ -54,6 +56,10 @@ def _ensemble_slurm_time(case, walltime=None):
     base = walltime
     if base is None:
         base = getattr(case, 'case_walltime', None)
+    if case.queue == 'shared' and getattr(case, 'strict_member_paths', False):
+        if base is None:
+            raise ValueError('shared branch ensemble requires a stage walltime')
+        return _seconds_to_walltime(_walltime_to_seconds(base))
     if base is None:
         return '12:00:00'
     factor = 4 if _is_transient_ensemble_case(case) else 3
@@ -161,6 +167,11 @@ def create_ensemble_script(self, walltime=None):
         myfile.write('#SBATCH --constraint=cpu\n')
         myfile.write('#SBATCH --qos='+self.queue+'\n')
         myfile.write('#SBATCH --account='+self.project+'\n')
+        memory = str(getattr(self, 'ensemble_memory', '') or '')
+        if getattr(self, 'strict_member_paths', False) and memory:
+            if not re.fullmatch(r'[1-9][0-9]*[GM]', memory):
+                raise ValueError('ensemble memory must be an explicit positive G/M Slurm size')
+            myfile.write('#SBATCH --mem='+memory+'\n')
     else:
         myfile.write('#SBATCH -t '+timestr+'\n')
         myfile.write('#SBATCH -p '+self.queue+'\n')
@@ -291,7 +302,7 @@ def create_multisite_script(self,sites,scriptdir, walltime='24:00:00'):
     myfile.write('fi\n')
     myfile.write('cd '+self.OLMTdir+'\n')
     is_site_run = hasattr(self, 'site') and self.site != '' and self.site is not None
-    do_spinup_plot = (not 'ICBELM' in self.compset and not '20TR' in self.compset and not 'trans' in self.casename \
+    do_spinup_plot = (not 'ICBELM' in self.compset and not self.is_transient_stage() \
         and not 'ad_spinup' in self.casename and is_site_run)
     if do_spinup_plot or self.postproc_vars:
         myfile.write('conda activate '+self.OLMT_condaenv+'\n')
@@ -320,6 +331,15 @@ def ensemble_copy(self, ens_num):
   orig_dir = str(os.path.abspath(self.runroot)+'/'+self.casename+'/run')
   orig_dir_real = os.path.realpath(orig_dir)
   ens_dir  = str(os.path.abspath(self.runroot)+'/UQ/'+self.casename+'/g'+gst[1:])
+  if getattr(self, 'branch_manifest', None) or getattr(self, 'strict_member_paths', False):
+    if os.path.exists(ens_dir) and os.listdir(ens_dir):
+      raise RuntimeError('refusing populated ensemble member directory: '+ens_dir)
+    if getattr(self, 'branch_manifest', None):
+      source = self.branch_manifest['g'+gst[1:]]
+      if os.path.realpath(ens_dir) == os.path.realpath(source):
+        raise RuntimeError('branch destination equals original source: '+source)
+    if getattr(self, 'dependcase', ''):
+      require_dependent_finidat(self, ens_num)
 		
   os.system('mkdir -p '+ens_dir+'/timing/checkpoints')
   os.system('rm -f '+ens_dir+'/*.log.* '+ens_dir+'/e3sm_log.txt '+ens_dir+'/e3sm_err.txt '+ens_dir+'/e3sm_error.txt '+ens_dir+'/*.nc '+ens_dir+'/rpointer*')
@@ -334,6 +354,11 @@ def ensemble_copy(self, ens_num):
   os.system('cp  '+orig_dir+'/surf*.nc '+ens_dir)
   os.system('cp  '+orig_dir+'/domain*.nc '+ens_dir)
   os.system('cp  '+orig_dir+'/*para*.nc '+ens_dir)
+  if getattr(self, 'strict_member_paths', False):
+    sidecar = os.path.join(orig_dir, 'efc_lignin.nml')
+    if not os.path.isfile(sidecar):
+      raise FileNotFoundError('missing explicit EFC sidecar: '+sidecar)
+    shutil.copy2(sidecar, os.path.join(ens_dir, 'efc_lignin.nml'))
 
 
   # loop through all filenames, change directories in namelists, change parameter values
@@ -512,6 +537,8 @@ def ensemble_copy(self, ens_num):
   #      param2[i] = param2[i]/sumparam
   #  ierr = self.putncvar(myfile, 'fates_seed_alloc', param)      
   #  ierr = self.putncvar(myfile, 'fates_seed_alloc_mature', param2)
+  if getattr(self, 'branch_manifest', None):
+      stage_branch_member(self, ens_num, ens_dir)
 
 def plot_ensemble(self, myvar, percentiles=[1, 5, 25, 50, 75, 95, 99], factor=1, plot_param=False):
     UQ_output = './UQ_output/' + self.casename + '/ensemble'

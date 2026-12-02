@@ -4,6 +4,7 @@ import numpy as np
 import subprocess
 import pickle
 import model_ELM
+from netCDF4 import Dataset
 from model_ELM.ensemble import _wrap_e3sm_stdio as wrap_e3sm_stdio
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from optparse import OptionParser
@@ -53,7 +54,7 @@ def get_node_submit(pactive,process_nodes,mynodes):
              return n
     return 0
 
-def check_run_success(n, case=None):
+def check_run_success(n, case=None, started_ns=None):
     if case is None:
         case = mycase
     success=False
@@ -61,8 +62,27 @@ def check_run_success(n, case=None):
     rundir = case.runroot+'/UQ/'+case.casename+'/g'+jobst[1:]
     yst = str(10000+case.startyear+case.run_n)[1:]
     #yst = '2010'
-    if (os.path.isfile(rundir+'/'+case.casename+'.elm.r.'+yst+'-01-01-00000.nc')):
-        success=True
+    stamp = yst+'-01-01-00000'
+    elm = rundir+'/'+case.casename+'.elm.r.'+stamp+'.nc'
+    if not getattr(case, 'strict_member_paths', False):
+        return os.path.isfile(elm)
+    components = [elm,
+                  rundir+'/'+case.casename+'.cpl.r.'+stamp+'.nc',
+                  rundir+'/'+case.casename+'.datm.rs1.'+stamp+'.bin']
+    for path in components:
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            return False
+        if started_ns is not None and os.stat(path).st_mtime_ns < started_ns:
+            return False
+    try:
+        with Dataset(elm) as nc:
+            if 'totsomc' not in nc.variables or 'levgrnd' not in nc.dimensions:
+                return False
+        with Dataset(components[1]):
+            pass
+    except (OSError, RuntimeError):
+        return False
+    success=True
     return success
 
 def active_processes(processes,process_jobnum,process_hang):
@@ -73,10 +93,9 @@ def active_processes(processes,process_jobnum,process_hang):
         if process.poll() is None:  # None means the process is still running
             #Check if final restart file created
             pactive.append(1)
-            if (check_run_success(process_jobnum[n])):
-                process_hang[n] = process_hang[n]+1
-            if (process_hang[n] > 30):
-                process.kill()  # Force kill the process
+            # A terminal restart can appear before component shutdown. Killing
+            # then would make an incomplete branch look successful; leave the
+            # model process to exit and check its status below.
         else:
             pactive.append(0)
         n=n+1
@@ -115,11 +134,17 @@ def _init_postprocess_worker(case):
     _WORKER_CASE.output = {}
 
 def run_parallel_postprocess(n_workers):
-    members = list(range(1, mycase.nsamples+1))
-    n_workers = max(1, min(int(n_workers), mycase.nsamples))
-    print('All '+str(mycase.nsamples)+' ensemble members succeeded; '
+    members = list(getattr(mycase, 'selected_members', range(1, mycase.nsamples+1)))
+    n_workers = max(1, min(int(n_workers), len(members)))
+    print('All '+str(len(members))+' selected ensemble members succeeded; '
           'postprocessing with '+str(n_workers)+' workers')
     mycase.output = {}
+    if getattr(mycase, 'strict_member_paths', False):
+        mycase.output_member_ids = [f'g{n:05d}' for n in members]
+        mycase.output_sample_rows = members[:]
+        output_column = {n: i for i, n in enumerate(members)}
+    else:
+        output_column = {n: n-1 for n in members}
     with ProcessPoolExecutor(max_workers=n_workers,
                              initializer=_init_postprocess_worker,
                              initargs=(mycase,)) as executor:
@@ -129,8 +154,8 @@ def run_parallel_postprocess(n_workers):
             print('Postprocessed ensemble member '+str(ens_num))
             for var_out, values_out in member_out.items():
                 if (not var_out in mycase.output):
-                    mycase.output[var_out] = np.zeros([len(values_out), mycase.nsamples], float)
-                mycase.output[var_out][:,ens_num-1] = values_out
+                    mycase.output[var_out] = np.zeros([len(values_out), len(members)], float)
+                mycase.output[var_out][:,output_column[ens_num]] = values_out
             if (taxis is not None):
                 mycase.output['taxis'] = taxis
 
@@ -164,7 +189,11 @@ def main():
     processes=[]
     process_jobnum=[]
     process_hang=[]    #Keep track of how long process has been hanging
-    n_job = 1
+    process_start_ns=[]
+    selected = list(getattr(mycase, 'selected_members', range(1, mycase.nsamples+1)))
+    if not selected:
+        raise RuntimeError('no selected ensemble members')
+    n_index = 0
     max_concurrent = int(mycase.np_ensemble)
     if (mycase.noslurm == False):
       process_nodes = []
@@ -178,9 +207,10 @@ def main():
 
     #Run the simulations
     pactive=[]
-    while (n_job <= mycase.nsamples):
+    while (n_index < len(selected)):
       pactive = active_processes(processes,process_jobnum,process_hang)
       if (sum(pactive) < max_concurrent):
+        n_job = selected[n_index]
         jobst = str(100000+n_job)
         rundir = mycase.runroot+'/UQ/'+mycase.casename+'/g'+jobst[1:]+'/'
         #Copy relevant files
@@ -189,8 +219,10 @@ def main():
         if (mycase.noslurm == False):
           node_submit=get_node_submit(pactive,process_nodes,mynodes)
           # Same srun shape as the successful AD job 59897234.
+          step_memory = (' --mem=8G' if getattr(mycase, 'strict_member_paths', False)
+                         and os.environ.get('SLURM_JOB_QOS') == 'shared' else '')
           command = ('srun --exact -n '+str(mycase.np)+
-                     ' -c 1 -w '+mynodes[node_submit]+' '+
+                     ' -c 1'+step_memory+' -w '+mynodes[node_submit]+' '+
                      mycase.exeroot+'/e3sm.exe')
           process_nodes.append(node_submit)
         else:
@@ -200,11 +232,12 @@ def main():
         else:
             command = wrap_e3sm_stdio(command)
         print(command)
+        process_start_ns.append(time.time_ns())
         process = subprocess.Popen(command, shell=True, executable='/bin/bash', cwd=rundir)
         processes.append(process)
         process_jobnum.append(n_job)
         process_hang.append(0)
-        n_job=n_job+1
+        n_index=n_index+1
       else:
         time.sleep(1)
 
@@ -215,17 +248,18 @@ def main():
       pactive = active_processes(processes,process_jobnum,process_hang)
 
     failed=[]
-    for n in range(1, mycase.nsamples+1):
-      if (not check_run_success(n)):
+    for process, n, started_ns in zip(processes, process_jobnum, process_start_ns):
+      if (process.returncode != 0 or not check_run_success(n, started_ns=started_ns)):
         failed.append(n)
-        print('Ensemble member '+str(n)+' Failed to complete')
+        print('Ensemble member '+str(n)+' failed: exit='+str(process.returncode))
     if (failed):
       print('Skipping postprocess because '+str(len(failed))+' of '+
-            str(mycase.nsamples)+' members did not produce the final restart:')
+            str(len(selected))+' selected members did not complete:')
       print(failed)
       sys.exit(1)
 
-    run_parallel_postprocess(options.n_postproc_workers)
+    if mycase.postproc_vars:
+      run_parallel_postprocess(options.n_postproc_workers)
     mycase.create_pkl(outdir=mycase.OLMTdir+'/pklfiles/')
 
 #UQ part of code

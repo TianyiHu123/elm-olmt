@@ -685,7 +685,9 @@ class ELMcase():
         #Set the transient run length such that last year is last year of met data
         self.run_n = self.met_endyear-self.startyear+1
     #force run length to be multiple of spinup met data years
-    if (not 'ICBELM' in self.compset and not '20TR' in self.compset and not 'trans' in self.casename):
+    if getattr(self, 'branch_manifest', None) and self.run_n % self.nyears_spinup:
+      raise ValueError('branch duration cannot be silently rounded to a forcing cycle')
+    if (not 'ICBELM' in self.compset and not self.is_transient_stage()):
       while (self.run_n % self.nyears_spinup != 0):
           self.run_n = self.run_n+1
     if (not self.is_bypass() and not ('phase2' in self.casename)):
@@ -694,7 +696,7 @@ class ELMcase():
         # compute_met_alignyear() for the policy and rationale.
         #----------------------------------------------------------------------
         self.met_alignyear = self.compute_met_alignyear()
-        if (('20TR' in self.compset) or ('trans' in self.casename)):
+        if self.is_transient_stage():
             self.validate_transient_forcing_alignment()
     elif (not self.is_bypass() and ('phase2') in self.casename):
         self.met_alignyear = self.startyear
@@ -702,7 +704,7 @@ class ELMcase():
     print('\nMet data source: '+self.forcing)
     print('Met data location: '+self.metdir)
     print('Starting met data year: ', self.met_startyear)
-    if ('20TR' in self.compset or 'trans' in self.casename or 'ICBELM' in self.casename):
+    if (self.is_transient_stage() or 'ICBELM' in self.casename):
         print('Ending   met data year: ', self.met_endyear)
     else:
         print('Ending   met data year: ', self.met_endyear_spinup)
@@ -711,6 +713,11 @@ class ELMcase():
     # Tianyi Hu added for debug
     print('Simulation starting year: '+str(self.startyear))
     print('Run length (years): '+str(self.run_n)+'\n')
+
+  def is_transient_stage(self):
+      """Classify branch spinup by compset, not an incidental case-name word."""
+      return ('20TR' in self.compset or
+              (not getattr(self, 'branch_manifest', None) and 'trans' in self.casename))
 
   def compute_met_alignyear(self):
       """Return the DATM stream yearAlign for this case (Phase 03B-F3 policy).
@@ -730,7 +737,7 @@ class ELMcase():
       SPINUP / other cycling cases: preserve the previous default (yearAlign =
       startyear), which is appropriate for deliberate forcing cycling.
       """
-      if (('20TR' in self.compset) or ('trans' in self.casename)):
+      if self.is_transient_stage():
           return self.met_startyear
       # Spinup / other cycling case: preserve previous behavior.
       return self.startyear
@@ -826,6 +833,13 @@ class ELMcase():
     if (float(self.tstep) != 0.5):
       self.xmlchange('ATM_NCPL',value=str(int(24/float(self.tstep))))
 
+    if getattr(self, 'branch_manifest', None):
+      self.xmlchange('RUN_TYPE',value='branch')
+      self.xmlchange('CONTINUE_RUN',value='FALSE')
+      self.xmlchange('RUN_REFCASE',value=self.branch_refcase)
+      self.xmlchange('RUN_REFDATE',value=self.branch_refdate)
+      self.xmlchange('RUN_REFTOD',value='00000')
+      self.xmlchange('GET_REFCASE',value='FALSE')
     if (self.has_finidat):
       if (self.external_finidat != ''):
         # External startup-finidat initialization: explicit startup, no CIME
@@ -838,7 +852,7 @@ class ELMcase():
         # Dependent (spinup-chained) initialization: preserve existing behavior.
         self.xmlchange('RUN_REFDATE',value=self.finidat_yst+'-01-01')
     #adds capability to run with transient CO2
-    if ('20TR' in self.casename or 'trans' in self.casename):
+    if self.is_transient_stage():
       self.xmlchange('CCSM_BGC',value='CO2A')
       self.xmlchange('ELM_CO2_TYPE',value='diagnostic')
       #self.xmlchange('DATM_CO2_TSERIES',value="20tr")
@@ -849,6 +863,8 @@ class ELMcase():
 
     self.xmlchange('STOP_OPTION',value='nyears')
     self.xmlchange('STOP_N',value=str(self.run_n))
+    if getattr(self, 'branch_manifest', None):
+      self.xmlchange('REST_OPTION',value='nyears')
     self.xmlchange('REST_N',value=str(self.run_n))
     if (self.site == ''):
         self.xmlchange('REST_N',value='20')
@@ -873,6 +889,9 @@ class ELMcase():
 
     if (self.has_finidat):
         self.customize_namelist(variable='finidat',value="'"+self.finidat+"'")
+    if getattr(self, 'branch_manifest', None):
+        self.customize_namelist(variable='nrevsn', value="'"+self.branch_refcase+
+            '.elm.r.'+self.branch_refdate+'-00000.nc' + "'")
     
     # Tianyi Hu move set up new case after fsurdata is set
     #Setup the new case
@@ -903,7 +922,7 @@ class ELMcase():
         self.domain_global = self.case_options['domainfile_global']
     else:
         self.domain_global   = self.get_namelist_variable('fatmlndfrc')[2:-1]
-    if ('20TR' in self.casename):
+    if self.is_transient_stage():
         if ('pftdynfile_global' in self.case_options.keys()):
             self.pftdyn_global = self.case_options['pftdynfile_global']
         else:
@@ -935,7 +954,7 @@ class ELMcase():
     #self.customize_namelist(variable='do_budgets',value='.true.')
     self.customize_namelist(variable='fsurdat',value="'"+surffile+"'")
 
-    if ('20TR' in self.casename):
+    if self.is_transient_stage():
       if (self.nopftdyn):
           self.customize_namelist(variable='flanduse_timeseries',value="' '") # Tianyi Hu added
       else:
@@ -1164,7 +1183,7 @@ class ELMcase():
       myoutput = open('user_nl_datm','w')
       for s in myinput:
           if ('streams =' in s):
-              if ('trans' in self.casename or '20TR' in self.compset):
+              if self.is_transient_stage():
                   mypresaero = '"datm.streams.txt.presaero.trans_1850-2000 1850 1850 2000"'
                   myco2      = ', "datm.streams.txt.co2tseries.20tr 1766 1766 2010"'
               elif ('1850' in self.compset):
@@ -1203,7 +1222,7 @@ class ELMcase():
                 taxst = "taxmode = 'cycle', 'cycle', 'cycle', 'extend', 'extend'"
               else:
                 taxst = "taxmode = 'cycle', 'extend', 'extend'"
-              if ('trans' in self.casename or '20TR' in self.compset):
+              if self.is_transient_stage():
                   taxst = taxst+", 'extend'"
               myoutput.write(taxst+'\n')
           else:
@@ -1338,7 +1357,12 @@ class ELMcase():
                 stdout=subprocess.PIPE, text=True)
         output = result.stdout.strip()
         print(output)
-        jobnum = int(output.split()[-1])
+        if result.returncode != 0:
+          raise RuntimeError('scheduler submission failed for '+self.casename+': '+output)
+        matched = re.search(r'Submitted batch job (\d+)\s*$', output)
+        if not matched:
+          raise RuntimeError('scheduler did not return a job ID for '+self.casename+': '+output)
+        jobnum = int(matched.group(1))
         print('\nSubmitted '+str(jobnum))
     os.chdir(self.OLMTdir)
     return jobnum

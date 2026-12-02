@@ -6,6 +6,7 @@ import os, glob
 import numpy as np
 import configparser
 import argparse
+from model_ELM.branch_ensemble import member_numbers, load_branch_manifest
 
 def load_config(config_file):
     """Load configuration from file and return as dictionary"""
@@ -31,7 +32,7 @@ def load_config(config_file):
                 # Handle single values
                 if value.isdigit():
                     cfg[section][key] = int(value)
-                elif value.replace('.', '').replace('-', '').isdigit():
+                elif re.fullmatch(r'-?\d+(\.\d+)?', value):
                     cfg[section][key] = float(value)
                 else:
                     if 'variables' in key:
@@ -346,28 +347,52 @@ def main():
     #   finidat      = /abs/path/to/external/ELM/restart.elm.r.YYYY-01-01-00000.nc
     #   start_year   = <optional int; default parsed from the finidat filename>
     external_init = {}
+    branch_manifest = None
+    selected_members = member_numbers(cfg.get('ensemble', {}).get('selected_members', ''),
+                                      nsamples) if parm_list else []
     if 'external_initialization' in cfg:
         external_init = cfg['external_initialization'].copy()
         ext_stage = str(external_init.get('target_stage', 'transient'))
         ext_mode  = str(external_init.get('mode', 'startup_finidat'))
         ext_finidat = str(external_init.get('finidat', ''))
-        if (ext_mode != 'startup_finidat'):
+        if ext_mode == 'branch' and ext_stage == 'final_spinup':
+            if not parm_list or nyears_ad != 0 or nyears_final <= 0 or nyears_trans <= 0:
+                raise ValueError('external final_spinup branch requires an ensemble, zero AD, and positive final/transient years')
+            if len(sites) != 1:
+                raise ValueError('external final_spinup branch currently requires one site per config')
+            if any('restart_' in k or 'INI' in k for k in case_options):
+                raise ValueError('restart_* and INI changes are unsafe with external branch state')
+            if str(cfg.get('machine', {}).get('runroot', '')).startswith(
+                    '/pscratch/sd/t/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc'):
+                raise ValueError('campaign runroot must be separate from original PPE2')
+            refcase = str(external_init.get('refcase', ''))
+            refdate = str(external_init.get('refdate', ''))
+            manifest_path = str(external_init.get('member_manifest', ''))
+            branch_manifest = load_branch_manifest(manifest_path, refcase, refdate,
+                                                    int(nsamples), selected_members)
+            if int(nyears_final) % int(nyear_spinup_cycle):
+                raise ValueError('branch length must be a whole forcing cycle; no silent rounding')
+        elif (ext_mode != 'startup_finidat'):
             print('Error: [external_initialization] mode="%s" not supported; '
                   'only "startup_finidat" is implemented.' % ext_mode)
             sys.exit(1)
-        if (ext_stage != 'transient'):
+        if branch_manifest is None and (ext_stage != 'transient'):
             print('Error: [external_initialization] target_stage="%s" not supported; '
                   'only "transient" is implemented.' % ext_stage)
             sys.exit(1)
-        if (ext_finidat == '' or not os.path.isfile(ext_finidat)):
+        if branch_manifest is None and (ext_finidat == '' or not os.path.isfile(ext_finidat)):
             print('Error: [external_initialization] finidat is missing or not a file: '
                   + ext_finidat)
             sys.exit(1)
         # Reject unsupported ensemble + external-init combination rather than
         # silently falling back to dependent finidat.
-        reject_ensemble_external_init(parm_list, True)
+        if branch_manifest is None:
+            reject_ensemble_external_init(parm_list, True)
         print('External initialization requested: stage=%s mode=%s' % (ext_stage, ext_mode))
-        print('  external finidat: '+ext_finidat)
+        if branch_manifest is None:
+            print('  external finidat: '+ext_finidat)
+        else:
+            print('  selected original members: '+str(selected_members))
 
     # Optional standalone EFC sidecar (not user_nl_elm). Parsed once; applied
     # to every generated case. Site paths belong in the experiment config.
@@ -489,7 +514,7 @@ def main():
         if (nyears_final > 0):
             compsets.append(compset_type+'1850'+compset_base)  #Final spinup
             suffix.append('')
-            startyear.append(1)
+            startyear.append(int(str(external_init['refdate'])[:4]) if branch_manifest else 1)
             nyears.append(nyears_final)
             walltime.append(walltime_final)
         if (nyears_trans != 0):
@@ -561,7 +586,7 @@ def main():
         # stage, override its start year up front so create_case (RUN_STARTDATE)
         # and get_forcing both use the external restart's year (e.g. 2019),
         # independent of trans_startyear.
-        if (bool(external_init) and ('20TR' in compsets[c]) and not istreatment[c]):
+        if (external_init.get('mode') == 'startup_finidat' and ('20TR' in compsets[c]) and not istreatment[c]):
             _ext_fin = str(external_init.get('finidat', ''))
             _ext_sy = external_init.get('start_year', 0)
             try:
@@ -582,6 +607,14 @@ def main():
             res=res, nyears=nyears[c],startyear=startyear[c], region_name=region_name, \
             lat_bounds=lat_bounds, lon_bounds=lon_bounds, np=numproc, point_list=point_list, \
             olmtdir=scriptdir, olmtcondaenv=olmt_conda)
+        if branch_manifest is not None and c == 0:
+            cases[c].branch_manifest = branch_manifest
+            cases[c].branch_refcase = str(external_init['refcase'])
+            cases[c].branch_refdate = str(external_init['refdate'])
+        if branch_manifest is not None:
+            cases[c].strict_member_paths = True
+            cases[c].selected_members = selected_members
+            cases[c].ensemble_memory = str(cfg['ensemble'].get('memory', ''))
         #Save the other site names in first site's cases (for use in multi-site calibration)
         if site == sites[0]:
             cases[c].all_sites = [s for s in sites]
@@ -650,7 +683,7 @@ def main():
         cases[c].dependcase=''
         # Phase 03B-B: external startup-finidat overrides the dependent finidat
         # for the transient stage and severs the spinup initialization dependency.
-        use_external_init = bool(external_init) and ('20TR' in compsets[c]) \
+        use_external_init = external_init.get('mode') == 'startup_finidat' and ('20TR' in compsets[c]) \
             and not istreatment[c]
         if (use_external_init):
             ext_start_year = external_init.get('start_year', 0)
@@ -672,7 +705,14 @@ def main():
             cases[c].dependcase = cases[depends[c]].casename
 
         # Set postprocessing variables (final case or treatment case)
-        if (c == ncases-1 or istreatment[c]) and 'postprocessing' in cfg:
+        if branch_manifest is not None and c == 0 and 'spinup_postprocessing' in cfg:
+            section = cfg['spinup_postprocessing']
+            cases[c].postproc_vars = section.get('variables', [])
+            cases[c].postproc_startyear = section.get('startyear', startyear[c])
+            cases[c].postproc_endyear = section.get('endyear', startyear[c]+nyears[c]-1)
+            cases[c].postproc_freq = section.get('frequency', 'hourly')
+            cases[c].postproc_pfts = section.get('pfts', [0])
+        elif (c == ncases-1 or istreatment[c]) and 'postprocessing' in cfg:
             cases[c].postproc_vars = postproc_vars
             cases[c].postproc_startyear = postproc_startyear
             cases[c].postproc_endyear = postproc_endyear
@@ -716,6 +756,8 @@ def main():
                 # Use the ensemble file for subsequent cases and sites
                 cases[c].setup_ensemble(parm_list=parm_list,np_ensemble=np_ensemble,nsamples=nsamples, \
                     ensemble_file = ensemble_file, obs=cases[c].obs, obs_err=cases[c].obs_err)
+            if cases[c].samples.shape != (cases[c].nparms_ensemble, int(nsamples)):
+                raise ValueError('sample matrix shape does not match original parameter rows')
         if ('20TR' in compsets[c] and not use_fates):
             # Get the dynamic PFT data
             cases[c].mask_grid = cases[0].mask_grid          #Get the mask from the first case
@@ -735,12 +777,23 @@ def main():
         if (depends[c] < 0 and site == sites[0]):
             exeroot = cases[c].exeroot
         if (ensemble):
-            multisite_scripts[c] = cases[c].create_multisite_script([site], scriptdir, walltime=walltime[c])
-            if (args.prepare_only):
-                jobnum[c] = cases[c].prepare_case(multisite_script=multisite_scripts[c])
+            if branch_manifest is not None:
+                # The ensemble manager launches selected original members.
+                # The multisite launcher runs only the template case.
+                cases[c].create_ensemble_script(walltime=walltime[c])
+                if (args.prepare_only):
+                    jobnum[c] = cases[c].prepare_case(multisite_script=cases[c].casedir+'/case.submit_ensemble')
+                else:
+                    jobnum[c] = cases[c].submit_case(depend=jobnum_depend, ensemble=True)
+                    if jobnum[c] <= 0:
+                        raise RuntimeError('ensemble stage submission failed: '+cases[c].casename)
             else:
-                jobnum[c] = cases[c].submit_case(depend=jobnum_depend, \
-                    ensemble=ensemble,multisite_script=multisite_scripts[c])
+                multisite_scripts[c] = cases[c].create_multisite_script([site], scriptdir, walltime=walltime[c])
+                if (args.prepare_only):
+                    jobnum[c] = cases[c].prepare_case(multisite_script=multisite_scripts[c])
+                else:
+                    jobnum[c] = cases[c].submit_case(depend=jobnum_depend, ensemble=ensemble,
+                                                     multisite_script=multisite_scripts[c])
         else:
             if (site == sites[0]):
                 # Always use the multi-site script even for one site
