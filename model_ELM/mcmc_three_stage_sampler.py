@@ -586,20 +586,26 @@ def run_sampler_block(
             raise ValueError("audited StretchMove requires boundary coordinate system")
         expected_moves = {"StretchMove": {"a": 2.0, "weight": 1.0}}
         moves = [(AuditedStretchMove(ledger), 1.0)]
-    elif move_id in ("M0", "M1"):
-        gamma0 = None if move_id == "M0" else 0.5 * 2.38 / np.sqrt(2.0 * ndim)
+    elif move_id in ("M0", "M1", "M3"):
+        de_snooker_config = {
+            "M0": (None, 0.80, 0.20),
+            "M1": (0.5 * 2.38 / np.sqrt(2.0 * ndim), 0.80, 0.20),
+            "M3": (0.5 * 2.38 / np.sqrt(2.0 * ndim), 0.50, 0.50),
+        }
+        gamma0, de_weight, snooker_weight = de_snooker_config[move_id]
         expected_moves = {
-            "DEMove": {"weight": 0.8, "sigma": 1.0e-5, "gamma0": gamma0},
-            "DESnookerMove": {"weight": 0.2, "gammas": 1.7,
+            "DEMove": {"weight": de_weight, "sigma": 1.0e-5, "gamma0": gamma0},
+            "DESnookerMove": {"weight": snooker_weight, "gammas": 1.7,
                               "implementation": "repository_corrected_upstream_946e6642"
                               if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID else "installed"},
         }
         snooker = (AuditedCorrectedDESnookerMove(ledger) if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID
                    else AuditedDESnookerMove(ledger))
-        moves = [(AuditedDEMove(ledger, gamma0=gamma0), 0.80), (snooker, 0.20)]
+        moves = [(AuditedDEMove(ledger, gamma0=gamma0), de_weight),
+                 (snooker, snooker_weight)]
     else:
         raise ValueError(f"unsupported move configuration: {move_id}")
-    if str(identity.get("run_id", "")).startswith("iter008_") and identity["move_configuration"] != expected_moves:
+    if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID and identity.get("move_configuration") != expected_moves:
         raise ValueError("sampler move configuration and identity differ")
     sampler = emcee.EnsembleSampler(
         nwalkers, ndim, target, moves=moves, backend=backend, vectorize=True,
