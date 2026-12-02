@@ -11,7 +11,9 @@ import json
 import math
 import pickle
 import re
+import resource
 import shutil
+import time
 import warnings
 from dataclasses import dataclass
 from datetime import datetime
@@ -1032,7 +1034,7 @@ def _fit_hourly_mapped(
     snapshot: CampaignSnapshot, contexts: Mapping[str, Mapping[str, Any]],
     train: Sequence[str], stage: str, model_config: Mapping[str, Any],
     output: Path, gated: np.memmap | None = None,
-) -> tuple[dict[str, Any], list[str]]:
+) -> tuple[dict[str, Any], list[str], dict[str, int]]:
     """Two-pass train-only scaling and a single bounded mapped MLP fit."""
     total_rows = sum(len(train) * int(contexts[site]["hours"]) for site in snapshot.sites)
     features = 44 if stage == "SR" else 43
@@ -1071,6 +1073,11 @@ def _fit_hourly_mapped(
                     truth.reshape(-1, 1)).ravel().astype(np.float32)
     scaled_x.flush()
     scaled_y.flush()
+    scratch_paths = (x_path, y_path) if gated is None else (x_path, y_path, output / "gpp_gated_float32.dat")
+    scratch = {
+        "logical_bytes": sum(path.stat().st_size for path in scratch_paths),
+        "allocated_bytes": sum(path.stat().st_blocks * 512 for path in scratch_paths),
+    }
     settings = {**model_config, "hidden_layer_sizes": tuple(model_config["hidden_layer_sizes"])}
     model = MLPRegressor(**settings)
     with warnings.catch_warnings(record=True) as observed:
@@ -1081,7 +1088,7 @@ def _fit_hourly_mapped(
     del scaled_x, scaled_y
     x_path.unlink()
     y_path.unlink()
-    return payload, [str(item.message) for item in observed]
+    return payload, [str(item.message) for item in observed], scratch
 
 
 def fit_direct_chain(snapshot: CampaignSnapshot, config: Mapping[str, Any], output: Path) -> tuple[GeneralCoupledInference, dict[str, Any]]:
@@ -1090,9 +1097,23 @@ def fit_direct_chain(snapshot: CampaignSnapshot, config: Mapping[str, Any], outp
     require(not output.exists(), "fit output exists")
     output.mkdir(parents=True)
     train = tuple(config["train_member_ids"])
+    stage_resources: dict[str, dict[str, float | int]] = {}
+    def measure_start() -> tuple[float, float]:
+        return time.perf_counter(), time.process_time()
+
+    def measure_end(stage: str, started: tuple[float, float], *, iterations: int = -1) -> None:
+        stage_resources[stage] = {
+            "elapsed_seconds": time.perf_counter() - started[0],
+            "process_cpu_seconds": time.process_time() - started[1],
+            "process_maxrss_kib_high_water": int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss),
+            "optimizer_iterations": iterations,
+        }
+
+    started = measure_start()
     loaded = snapshot.load_rows(train, include_targets=True)
     spinup_fit = fit_compact_models(loaded, resolved["spinup_model_config"])
     cn_prediction = predict_compact_models(spinup_fit, loaded.X)
+    measure_end("spinup", started, iterations=max(int(item["n_iter"]) for item in spinup_fit["convergence"].values()))
     contexts: dict[str, dict[str, Any]] = {}
     rows_by_site: dict[str, dict[str, int]] = {}
     cursor = 0
@@ -1112,12 +1133,17 @@ def fit_direct_chain(snapshot: CampaignSnapshot, config: Mapping[str, Any], outp
         }
         rows_by_site[site] = {"start": cursor, "end": cursor + len(train) * hours, "hours": hours}
         cursor = rows_by_site[site]["end"]
-    gpp_payload, gpp_warnings = _fit_hourly_mapped(
+    started = measure_start()
+    gpp_payload, gpp_warnings, gpp_scratch = _fit_hourly_mapped(
         snapshot, contexts, train, "GPP",
         resolved["effective_model_configs"]["gpp_model_config"], output)
+    measure_end("gpp_fit", started, iterations=int(gpp_payload["model"].n_iter_))
+    stage_resources["gpp_fit"]["scratch_logical_bytes_observed"] = gpp_scratch["logical_bytes"]
+    stage_resources["gpp_fit"]["scratch_allocated_bytes_observed"] = gpp_scratch["allocated_bytes"]
     gpp_temporary = {**gpp_payload, "feature_names": list(snapshot.gpp_feature_names)}
     gated_path = output / "gpp_gated_float32.dat"
     gated = np.memmap(gated_path, mode="w+", dtype=np.float32, shape=(cursor,))
+    started = measure_start()
     for site in snapshot.sites:
         context = contexts[site]
         hours = int(context["hours"])
@@ -1127,9 +1153,17 @@ def fit_direct_chain(snapshot: CampaignSnapshot, config: Mapping[str, Any], outp
             require(np.all(np.isfinite(raw)), "GPP training prediction nonfinite")
             gated[first:first + hours] = np.maximum(raw, 0.0).astype(np.float32)
     gated.flush()
-    sr_payload, sr_warnings = _fit_hourly_mapped(
+    measure_end("gpp_training_prediction_and_gate", started)
+    gated_scratch = gated_path.stat()
+    stage_resources["gpp_training_prediction_and_gate"]["scratch_logical_bytes_observed"] = gated_scratch.st_size
+    stage_resources["gpp_training_prediction_and_gate"]["scratch_allocated_bytes_observed"] = gated_scratch.st_blocks * 512
+    started = measure_start()
+    sr_payload, sr_warnings, sr_scratch = _fit_hourly_mapped(
         snapshot, contexts, train, "SR",
         resolved["effective_model_configs"]["sr_model_config"], output, gated)
+    measure_end("sr_fit", started, iterations=int(sr_payload["model"].n_iter_))
+    stage_resources["sr_fit"]["scratch_logical_bytes_observed"] = sr_scratch["logical_bytes"]
+    stage_resources["sr_fit"]["scratch_allocated_bytes_observed"] = sr_scratch["allocated_bytes"]
     del gated
     gated_path.unlink()
     release_name = str(config["release_name"])
@@ -1165,6 +1199,9 @@ def fit_direct_chain(snapshot: CampaignSnapshot, config: Mapping[str, Any], outp
         "gpp_output_policy": GPP_POLICY, "gpp_gate_exact": True,
         "artifact_manifest_sha256": sha256_file(package / "artifact_manifest.json"),
         "warnings": {"spinup": spinup_fit["convergence"], "gpp": gpp_warnings, "sr": sr_warnings},
+        "stage_resources": stage_resources,
+        "peak_scratch_logical_bytes_observed": max(item.get("scratch_logical_bytes_observed", 0) for item in stage_resources.values()),
+        "peak_scratch_allocated_bytes_observed": max(item.get("scratch_allocated_bytes_observed", 0) for item in stage_resources.values()),
         "memory_strategy": "incremental_scalers_memmap_chunked_features_v1",
     }
     _write_json(output / "fit_report.json", report)
@@ -1183,9 +1220,24 @@ def _metrics(truth: np.ndarray, estimate: np.ndarray) -> dict[str, float | int]:
             "bias": float(residual.mean()), "residual_std": float(residual.std(ddof=0))}
 
 
-def _validate_fit_binding(engine: GeneralCoupledInference, resolved: Mapping[str, Any]) -> None:
+def _validate_fit_binding(engine: GeneralCoupledInference, resolved: Mapping[str, Any],
+                          snapshot: CampaignSnapshot | None = None) -> None:
     manifest = engine.manifest
     require(manifest.get("schema") == PACKAGE_V2, "evaluation requires generalized fit package")
+    if snapshot is not None:
+        require(engine.snapshot.root == snapshot.root and
+                engine.snapshot.snapshot_sha256 == snapshot.snapshot_sha256,
+                "evaluation engine/snapshot identity mismatch")
+        require(sha256_file(engine.snapshot.split_path) == sha256_file(snapshot.split_path),
+                "evaluation engine/split identity mismatch")
+    require(manifest.get("snapshot_sha256") == resolved["snapshot_sha256"] and
+            manifest.get("global_split_sha256") == resolved["global_split_sha256"],
+            "evaluation artifact snapshot/split mismatch")
+    require(manifest.get("provenance", {}).get("resolved_config_sha256") == _digest_json(resolved),
+            "evaluation resolved-configuration provenance mismatch")
+    require(engine.artifact_manifest_sha256 is not None and
+            len(engine.artifact_manifest_sha256) == 64,
+            "evaluation artifact-manifest provenance missing")
     expected = {
         "release_name": resolved["release_name"],
         "training_member_ids": list(resolved["train_member_ids"]),
@@ -1204,7 +1256,7 @@ def _validate_fit_binding(engine: GeneralCoupledInference, resolved: Mapping[str
 
 def evaluate_chain(snapshot: CampaignSnapshot, engine: GeneralCoupledInference, config: Mapping[str, Any]) -> dict[str, Any]:
     resolved = validate_run_config(config, snapshot)
-    _validate_fit_binding(engine, resolved)
+    _validate_fit_binding(engine, resolved, snapshot)
     members = tuple(config["validation_member_ids"])
     parameters = snapshot.parameters(members)
     rows: list[dict[str, Any]] = []
@@ -1243,7 +1295,7 @@ def plot_flux_diagnostics(snapshot: CampaignSnapshot, engine: GeneralCoupledInfe
     import matplotlib.pyplot as plt
 
     resolved = validate_run_config(config, snapshot)
-    _validate_fit_binding(engine, resolved)
+    _validate_fit_binding(engine, resolved, snapshot)
     members = tuple(config["validation_member_ids"])
     first_parameter = snapshot.parameters(members[:1])
     fig, axes = plt.subplots(len(snapshot.sites), 2, figsize=(12, 2.6 * len(snapshot.sites)), squeeze=False)
