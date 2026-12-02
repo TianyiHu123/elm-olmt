@@ -52,15 +52,21 @@ appropriate `np_ensemble` (initially 512 subject to node capacity).
 Shared-QOS branch scripts use the configured walltime for each stage directly;
 set a realistic margin for member execution and required postprocessing.
 On current Perlmutter CPU nodes, 256 hardware threads correspond to 128
-physical cores. `slots_per_node=128` packs one member per physical core and
-requests four nodes for 512 concurrent members. The original PPE2 jobs used
-two nodes and 512 tasks, so the 06C2 production configs use
-`slots_per_node=256` to retain that SMT packing. Slurm accounting confirms
-the original two-node/512-CPU allocation. Set `postproc_workers` from the
+physical cores. The original PPE2 jobs requested two nodes and 512 tasks,
+but without an SMT hint Slurm admitted 128 one-rank steps per node: 256
+members ran at once in four waves. `slots_per_node=256` reproduces that
+working request and placement. Do not set a full-node `--mem` request on a
+production job: this can restrict `srun --exact` to one member per node.
+Set `postproc_workers` from the
 available memory and I/O capacity; eight is the initial bounded production
 value. Resource changes on pending jobs also require updating the effective
 Slurm request and saved case pickle; editing the script alone does not change
-an already submitted job.
+an already submitted job. A timed-out strict branch ensemble may resume with
+`manage_ensemble.py --case CASE --resume_strict`: it verifies complete prior
+member states and successful coupler logs, launches only absent member run
+directories, then processes all selected members. Move incomplete populated
+member directories into a separate attempt archive before using this mode;
+the manager refuses to overwrite them. Keep the original full-row case pickle.
 
 `[spinup_postprocessing]` controls the spinup h1 driver tape and per-variable
 products; `[postprocessing]` keeps its historical meaning. In this workflow,

@@ -157,7 +157,8 @@ def create_ensemble_script(self, walltime=None):
     if slots > self.npernode:
         raise ValueError('requested physical member slots exceed CIME MAX_TASKS_PER_NODE')
     # AD-style layout: --ntasks=np_ensemble, 1 CPU per member, no SMT hint.
-    # slots_per_node=128 uses physical cores; 256 matches original PPE2 SMT packing.
+    # slots_per_node=256 matches the original PPE2 task request. Without an
+    # SMT hint Slurm admits 128 actual member steps per node.
     nnodes = int(np.ceil((self.np_ensemble*np_ranks)/max(slots, 1)))
     timestr = _ensemble_slurm_time(self, walltime=walltime)
     print('Ensemble walltime: '+timestr)

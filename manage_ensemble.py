@@ -39,8 +39,8 @@ def pmcpu_member_resources(n_nodes):
     Match the successful AD spinup and I1850 20-minute test: 1 CPU per
     member, no --mem/--cpu-bind/--cpus-per-task=2. Perlmutter has 128
     physical cores and 256 logical CPUs per node. The configured
-    ensemble_slots_per_node selects conservative physical-core packing (128)
-    or original PPE2 SMT packing (256).
+    ensemble_slots_per_node=256 reproduces the original PPE2 task request;
+    without an SMT hint Slurm actually admits 128 member steps per node.
     """
     np_ranks = max(int(mycase.np), 1)
     npernode = int(getattr(mycase, 'ensemble_slots_per_node', 0) or
@@ -209,6 +209,29 @@ def run_postprocessing_only(case, n_workers):
     run_parallel_postprocess(n_workers)
     case.create_pkl(outdir=case.OLMTdir+'/pklfiles/')
 
+def strict_resume_members(case, selected):
+    """Skip only prior members with complete, readable model evidence.
+
+    An incomplete populated directory must first be moved to a separate
+    attempt archive. This keeps ensemble_copy's no-overwrite guard intact.
+    """
+    if not getattr(case, 'strict_member_paths', False) or not getattr(case, 'branch_manifest', None):
+        raise ValueError('--resume_strict requires a strict final-spinup branch ensemble')
+    prior_complete=[]
+    launch=[]
+    for n in selected:
+        rundir=os.path.join(case.runroot,'UQ',case.casename,f'g{n:05d}')
+        if os.path.islink(rundir):
+            raise ValueError('refusing symlink member run directory: '+rundir)
+        if os.path.isdir(rundir) and os.listdir(rundir):
+            require_completed_member(case,n)
+            prior_complete.append(n)
+        else:
+            launch.append(n)
+    print('Strict branch retry: '+str(len(prior_complete))+
+          ' verified prior members, '+str(len(launch))+' members to launch')
+    return launch,prior_complete
+
 def main():
     global mycase, processes
 
@@ -217,6 +240,8 @@ def main():
                       help="Case name")
     parser.add_option("--postproc_only", dest="postproc_only", default=False, \
                       action="store_true")
+    parser.add_option("--resume_strict", dest="resume_strict", default=False, \
+                      action="store_true", help="reuse verified completed strict branch members")
     parser.add_option("--UQ_only", dest="UQ_only", default=False, \
                       action="store_true")
     parser.add_option("--n_postproc_workers", dest="n_postproc_workers", default=32, \
@@ -236,6 +261,8 @@ def main():
         print(mycase.postproc_freq)
         return
 
+    if options.resume_strict and options.postproc_only:
+        raise ValueError('--resume_strict and --postproc_only are distinct modes')
     if options.postproc_only and getattr(mycase,'strict_member_paths',False):
         run_postprocessing_only(mycase,options.n_postproc_workers)
         return
@@ -247,6 +274,10 @@ def main():
     selected = list(getattr(mycase, 'selected_members', range(1, mycase.nsamples+1)))
     if not selected:
         raise RuntimeError('no selected ensemble members')
+    launch = selected
+    if options.resume_strict:
+        launch,_ = strict_resume_members(mycase,selected)
+        mycase.postproc_recovery=True
     n_index = 0
     max_concurrent = int(mycase.np_ensemble)
     if (mycase.noslurm == False):
@@ -261,10 +292,10 @@ def main():
 
     #Run the simulations
     pactive=[]
-    while (n_index < len(selected)):
+    while (n_index < len(launch)):
       pactive = active_processes(processes,process_jobnum,process_hang)
       if (sum(pactive) < max_concurrent):
-        n_job = selected[n_index]
+        n_job = launch[n_index]
         jobst = str(100000+n_job)
         rundir = mycase.runroot+'/UQ/'+mycase.casename+'/g'+jobst[1:]+'/'
         #Copy relevant files

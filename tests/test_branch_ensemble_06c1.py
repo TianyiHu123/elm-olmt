@@ -21,7 +21,7 @@ from model_ELM.branch_ensemble import (load_branch_manifest, member_numbers,
     stage_branch_member, require_dependent_finidat, inspect_hourly_intervals)
 from model_ELM.branch_ensemble import assert_safe_branch_paths
 from model_ELM.branch_ensemble import extract_bounded_history
-from manage_ensemble import run_postprocessing_only, postprocess_one_member, _init_postprocess_worker
+from manage_ensemble import run_postprocessing_only, postprocess_one_member, _init_postprocess_worker, strict_resume_members
 
 CASE = 'ABBY_original_I1850CNPRDCTCBC'
 DATE = '0201-01-01'
@@ -43,6 +43,29 @@ def make_source(root, mid):
 
 
 class BranchEnsemble06C1(unittest.TestCase):
+    def test_strict_retry_skips_only_verified_prior_members(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            case=SimpleNamespace(strict_member_paths=True,branch_manifest={'g00001':'/source/one'},
+                                 runroot=str(root),casename='new_final')
+            complete=root/'UQ/new_final/g00001'
+            complete.mkdir(parents=True)
+            (complete/'cpl.log.1').write_text('retained completion evidence')
+            with mock.patch('manage_ensemble.require_completed_member',return_value='cpl.log') as gate:
+                self.assertEqual(strict_resume_members(case,[1,237]),([237],[1]))
+                gate.assert_called_once_with(case,1)
+            with mock.patch('manage_ensemble.require_completed_member',side_effect=RuntimeError('incomplete')):
+                with self.assertRaisesRegex(RuntimeError,'incomplete'):
+                    strict_resume_members(case,[1,237])
+            case.branch_manifest=None
+            with self.assertRaisesRegex(ValueError,'strict final-spinup'):
+                strict_resume_members(case,[1,237])
+            case.branch_manifest={'g00001':'/source/one'}
+            complete.rename(root/'UQ/new_final/g00001_old')
+            complete.symlink_to(root/'UQ/new_final/g00001_old',target_is_directory=True)
+            with self.assertRaisesRegex(ValueError,'symlink'):
+                strict_resume_members(case,[1,237])
+
     def test_recovery_reuses_valid_product_and_preserves_invalid_on_failure(self):
         units='days since 0001-01-01 00:00:00'
         base=float(date2num(DatetimeNoLeap(201,1,1),units,calendar='noleap'))
