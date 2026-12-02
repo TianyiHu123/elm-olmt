@@ -37,9 +37,10 @@ def pmcpu_member_resources(n_nodes):
     """Return slots per node for one member.
 
     Match the successful AD spinup and I1850 20-minute test: 1 CPU per
-    member, no --mem/--cpu-bind/--cpus-per-task=2. Pickle npernode is 256
-    logical CPUs; without --hint=multithread Slurm still places one member
-    per physical core (128/node).
+    member, no --mem/--cpu-bind/--cpus-per-task=2. Perlmutter has 128
+    physical cores and 256 logical CPUs per node. The configured
+    ensemble_slots_per_node selects conservative physical-core packing (128)
+    or original PPE2 SMT packing (256).
     """
     np_ranks = max(int(mycase.np), 1)
     npernode = int(getattr(mycase, 'ensemble_slots_per_node', 0) or

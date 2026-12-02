@@ -52,10 +52,15 @@ appropriate `np_ensemble` (initially 512 subject to node capacity).
 Shared-QOS branch scripts use the configured walltime for each stage directly;
 set a realistic margin for member execution and required postprocessing.
 On current Perlmutter CPU nodes, 256 hardware threads correspond to 128
-physical cores. Set `slots_per_node=128` for one rank per member; a 512-member
-concurrency target then requests four nodes. Set `postproc_workers` from the
+physical cores. `slots_per_node=128` packs one member per physical core and
+requests four nodes for 512 concurrent members. The original PPE2 jobs used
+two nodes and 512 tasks, so the 06C2 production configs use
+`slots_per_node=256` to retain that SMT packing. Slurm accounting confirms
+the original two-node/512-CPU allocation. Set `postproc_workers` from the
 available memory and I/O capacity; eight is the initial bounded production
-value.
+value. Resource changes on pending jobs also require updating the effective
+Slurm request and saved case pickle; editing the script alone does not change
+an already submitted job.
 
 `[spinup_postprocessing]` controls the spinup h1 driver tape and per-variable
 products; `[postprocessing]` keeps its historical meaning. In this workflow,
