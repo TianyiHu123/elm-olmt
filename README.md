@@ -13,6 +13,17 @@ Finally, OLMT also has the capability to perform ensemble simulations.  Users ca
 
 Please see the wiki page for instructions and examples.
 
+## External final-spinup ensemble branch
+
+For an existing PPE ensemble, see
+[`examples/README_external_final_branch_ensemble.md`](examples/README_external_final_branch_ensemble.md)
+for full-component, member-specific final-spinup branch initialization,
+dependent historical startup, manifest requirements, stage-specific history,
+prepare-only checks, and safe recovery after a timeout. Start from the
+[`external_final_branch_ensemble.cfg`](examples/external_final_branch_ensemble.cfg)
+template and replace its site and path placeholders. The original full sample
+matrix and member IDs remain in use when a pilot selects a subset.
+
 ## Standalone Hybrid Forcing Surrogate
 
 Single-case training lives in [`model_ELM/surrogate_forcing_singlecase.py`](model_ELM/surrogate_forcing_singlecase.py); multi-case training in [`model_ELM/surrogate_forcing_multicase.py`](model_ELM/surrogate_forcing_multicase.py); shared preparation, training, and inference in [`model_ELM/surrogate_NN_Forcing.py`](model_ELM/surrogate_NN_Forcing.py). On the case object, **`train_singlecase_surrogate_with_forcing`** and **`run_surrogate_forcing`** are wired through [`model_ELM/main.py`](model_ELM/main.py) (same pattern as `train_surrogate` / `run_surrogate` in [`model_ELM/surrogate_NN.py`](model_ELM/surrogate_NN.py)).
