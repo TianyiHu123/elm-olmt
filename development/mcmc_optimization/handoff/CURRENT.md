@@ -4,12 +4,17 @@
 
 - Campaign: `MCMC Optimization Development`.
 - Plan: `development/mcmc_optimization/MCMC_OPTIMIZATION_PLAN.md`.
-- Current plan SHA-256: `5ee74c5208f489c540f21a8c13ce0fbe0ed84ea1d6c9043d6eece2293a0860c0`.
+- Current plan SHA-256: `fbdf858b7254ac81962ddd81942e8f74ce8eb81f52cedad6d51838a34a8872f2`.
 - Historical locked plan identities remain: Iter001
   `46775c71d8fa333024be592673b1b3dcbfe4c7577c5656289ff4ad6465eaafc6`; Iter002--003
   `b302ee65fe8938abd6a5e1bf4d0931c43a298b336acc4c4e1afd120fa2f175ab`.
 - Alignment: `aligned`; approved deviation `none`. The independent four-observable-first amendment
-  remains authoritative and does not rewrite completed iteration identities.
+  and the separately approved 2026-12-04 fixed-likelihood/candidate amendment are authoritative
+  prospectively. Completed iterations retain their historical plan identities and decisions.
+- 2026-12-04 user authorization: apply the exact fixed temporal-correlation, C/N-weight and
+  calibration-candidate plan amendment in a separate local commit, then proceed to the separately
+  approved consolidated Iter011 runtime contract. The approved text was placed after existing
+  section 3.3 as section 3.4 to preserve section numbering; no scientific wording changed.
 
 ## Live State
 
@@ -33,12 +38,17 @@
   additional correction retry budgets used 2/10. F source and submitted
   package hashes were independently reviewed; static four-record reconciliation
   passed with preserved output SHA-256 `e696e6a7e0d8878b9b0b1d4266b0f5e3c2d9e2d823e4ae742ec3ed4ac0a22137`.
-- Last updated: `2026-12-03T02:22:41-07:00` after terminal accounting and final result review.
+- Last updated: `2026-12-04T03:34:12-07:00` for the separately approved prospective plan amendment.
   All five Iter005 and all 16 Iter004 submissions remain terminal and reconciled.
 - Selected profile: `development/hpc/puma_mcmc_worktree.md`, inheriting
   `development/hpc/puma.md`.
 - Last closed decision: `posterior_topology_equifinality_characterized`.
-- Authority: the approved Iter010 execution authority ended at closeout; two of six allowed shared retries were used. No next-iteration initialization, scheduler action, new sampling, scientific target change, posterior promotion, push or merge is authorized. One scoped local no-push Iter010 closeout commit completed the lifecycle.
+- Authority: Iter010 authority ended at closeout. The user separately approved the prospective plan
+  amendment and the consolidated Iter011 runtime contract on 2026-12-04, requiring the plan-only
+  commit before Iter011 initialization. After this commit, initialize Iter011 against the new plan
+  hash and the approved eight-planned/six-shared-retry, fourteen-submission contract. The primary
+  remains sole writer/scheduler operator; a different reviewer remains read-only. No push, merge,
+  Iter012 production submission or scientific scope expansion is authorized.
 
 ## Iter010 Closeout
 
