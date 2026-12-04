@@ -107,3 +107,145 @@ normal `submit_case(ensemble=True, depend=<final_job_id>)` path submits the
 historical stage with `afterok`. The manager requires a successful model exit,
 fresh terminal restart and required postprocessing. The branch mode preserves
 the older transient-only `startup_finidat` ensemble guard.
+
+## Ordered quick start on Perlmutter
+
+1. Activate the working OLMT Python environment and check that the native
+   executable matches the original site's restart/build inputs. Use the
+   original full parameter list and 1,024-row Sobol matrix. Choose new,
+   disjoint `caseroot`, `runroot`, `exeroot`, and `production_root`; retain the
+   original PPE2 and accepted campaign roots as read-only inputs. Check the
+   site's original config and effective member namelists for static inputs,
+   forcing, and the site-specific baseline parameter file (SOAP differs).
+2. Build an ordered CSV from the original member directories, after checking
+   each source has the dated ELM, coupler, DATM stream and ELM history restart
+   set described above. This example uses an existing original PPE2 tree; it
+   only writes a new manifest:
+
+   ```bash
+   export PPE=/pscratch/sd/t/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc
+   export SITE=ABBY
+   export REFCASE=ABBY_ppe2_vertc_I1850CNPRDCTCBC
+   export MANIFEST=/absolute/new/campaign/path/ABBY_final_0201.csv
+   python - <<'PY'
+   import csv, os
+   from pathlib import Path
+   root = Path(os.environ['PPE']) / os.environ['SITE'] / 'UQ' / os.environ['REFCASE']
+   destination = Path(os.environ['MANIFEST'])
+   with destination.open('x', newline='') as stream:
+       writer = csv.writer(stream)
+       writer.writerow(['member_id', 'restart_dir'])
+       for row in range(1, 1025):
+           member = f'g{row:05d}'
+           source = root / member
+           if not source.is_dir():
+               raise FileNotFoundError(source)
+           writer.writerow([member, str(source.resolve())])
+   PY
+   ```
+
+   For example, the first data row is
+   `g00001,/pscratch/sd/t/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/ABBY/UQ/ABBY_ppe2_vertc_I1850CNPRDCTCBC/g00001`.
+   Each member has its own source directory; do not reuse `g00001` for another
+   row. `rpointer.lnd` and `rpointer.drv` name the original ELM and coupler
+   restart. `rpointer.atm` has two lines: a conventional `.datm.r.nc`
+   placeholder followed by the required `.datm.rs1.bin` stream state. The
+   placeholder need not be a real NetCDF; the binary must exist. Preserve the
+   `.elm.rh0/.elm.rh1` and any other dated `.elm.rh*` files.
+3. Copy `external_final_branch_ensemble.cfg` to a new config, replace every
+   placeholder from the original site's inputs, and set the manifest path.
+   Keep `nsamples=1024` and the complete original matrix even for a pilot
+   selected by `selected_members`. The demonstrated full population uses
+   `require_full_population=True` and no selection restriction. Check the
+   resulting config's unique case prefix and all protected roots.
+4. From the OLMT worktree, prepare **once**:
+
+   ```bash
+   python elm_olmt_Tianyi.py --config /absolute/new/campaign/path/site.cfg --prepare-only
+   ```
+
+   Inspect both generated case directories' XML (`RUN_TYPE`, `RUN_STARTDATE`,
+   `RUN_REFCASE`, `RUN_REFDATE`, `STOP_N`, `REST_N`, `DATM` alignment), effective
+   `drv_in`, `lnd_in`, `datm_in`, streams, `case.submit_ensemble`, and serialized
+   case metadata/pickles. The final case must branch from the original
+   checkpoint; historical must start from the *new* same-member final land
+   checkpoint. Confirm the final case's expected terminal date and the
+   historical `afterok` dependency before submission.
+5. If the prepared targets have never been submitted, submit the scripts in
+   order. Replace paths with the prepared case directories; the shell example
+   checks the first submission before releasing the dependent job:
+
+   ```bash
+   final_job=$(sbatch --parsable /absolute/new/cases/SITE_UNIQUE_I1850CNPRDCTCBC/case.submit_ensemble) || exit 1
+   final_job=${final_job%%;*}
+   sbatch --parsable --dependency=afterok:${final_job} /absolute/new/cases/SITE_UNIQUE_I20TRCNPRDCTCBC/case.submit_ensemble
+   ```
+
+   Record both job IDs and check `sacct`, member coupler logs, terminal
+   restarts, and each run folder's per-variable NetCDFs. The case pickle and
+   manager metadata retain original member IDs and sample rows. Verify the
+   actual generated `#SBATCH` lines, because config walltimes are inputs to
+   stage-specific multipliers.
+
+   Alternatively, on **different fresh targets**, the normal
+   `python elm_olmt_Tianyi.py --config /absolute/new/campaign/path/site.cfg`
+   prepares and submits both stages through OLMT's case-object API with the
+   historical `afterok` dependency. Do not run this after `--prepare-only` on
+   the same populated targets.
+
+## Resource behavior observed in 06C2
+
+The regular-QOS full-population config requested `np_ensemble=512`,
+`slots_per_node=256`: two CPU nodes and 512 Slurm tasks. On the tested
+Perlmutter configuration, 128 one-rank member steps ran per node (256 physical
+concurrent members), in waves. `postproc_workers=8` bounded extraction.
+Regular-QOS production scripts requested no explicit job/step memory; the
+observed explicit full-node-memory request serialized member steps and timed
+out. This is measured behavior, not a placement guarantee on other systems.
+The shared-QOS two-member pilot used a 32G memory request and different
+walltime behavior.
+
+On regular QOS, OLMT multiplies `walltime_final` by 3 and `walltime_trans` by
+4. The example's `02:00:00` inputs therefore generate 6 h final and 8 h
+historical limits. The successful 06C2 retry **requested** 8 h final and 6 h
+historical in its reviewed effective scripts; these are not the unchanged
+example's generated limits. Inspect the scripts and actual scheduler request
+before submission or retry.
+
+## Bounded recovery of an accepted input set
+
+Check that no previous stage job is active and preserve its logs. Keep the
+original full-population config, matrix, scientific inputs, and case pickle.
+Check which members have successful model/coupler completion and readable
+terminal restarts. Move incomplete populated member directories into a
+separate attempt archive, retaining them for diagnosis; never delete native
+histories or overwrite completed members. Edit the **prepared final-spinup**
+`case.submit_ensemble` launcher so its `manage_ensemble.py --case <final-case>`
+invocation also has `--resume_strict`, then inspect the complete script and
+submit that final stage. Submit the appropriate prepared historical stage with
+`sbatch --dependency=afterok:<recovered_final_job_id>` only if it has not
+already been submitted. Keep an explicit attempt-to-output and job-ID record.
+`--resume_strict` is supported for the final-spinup strict branch workflow;
+it is not a general historical-resume option. Use new isolated paths and
+owner review for any historical model retry rather than assuming it can be
+resumed in place.
+
+For a **completed** strict branch workflow stage in `per_variable_only=True`
+mode, schedule the prepared manager with
+`manage_ensemble.py --case <case-name> --postproc_only --n_postproc_workers 8`
+in a suitably resourced job. This requires retained successful model evidence
+and readable terminal states; it never launches ELM. Valid derived products
+are reused after structural, metadata, physical-time, and native-tape checks;
+missing or invalid products are regenerated via private temporary files and
+published only after validation. Native history and restart files stay in
+place. The checks do not prove full data-payload equivalence between attempts.
+
+The owner deferred review finding A: aggregate-output recovery does not yet
+forward the same reuse/repair policy. Finding B: arbitrary reference dates,
+forcing phases and output frequencies are outside the demonstrated scope.
+The validated branch uses a January-1 midnight cycle-aligned checkpoint and
+hourly direct h1 variables in per-variable-only mode; it makes no claim for
+arbitrary-day restarts or PFT extraction. Finding C: same-input recovery relies
+on the user supplying the original correct configuration and data; OLMT does
+not fingerprint all scientific inputs or establish cross-attempt equivalence.
+No functional change for A–C is implied by this documentation.

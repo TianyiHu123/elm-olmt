@@ -19,7 +19,8 @@ For an existing PPE ensemble, see
 [`examples/README_external_final_branch_ensemble.md`](examples/README_external_final_branch_ensemble.md)
 for full-component, member-specific final-spinup branch initialization,
 dependent historical startup, manifest requirements, stage-specific history,
-prepare-only checks, and safe recovery after a timeout. Start from the
+an ordered prepare/submit quick start, effective Perlmutter resources,
+prepare-only checks, and bounded recovery after a timeout. Start from the
 [`external_final_branch_ensemble.cfg`](examples/external_final_branch_ensemble.cfg)
 template and replace its site and path placeholders. The original full sample
 matrix and member IDs remain in use when a pilot selects a subset.
