@@ -14,7 +14,10 @@ from .mcmc_three_stage_sampler_geometry import (
     BOUNDARY_COORDINATE_SYSTEM_ID, CoordinateSaturation,
     PriorUnitLogitBoundaryGeometry, PriorUnitLogitGeometry,
 )
-from .mcmc_three_stage_likelihood import gaussian_log_likelihood, joint_cn_log_likelihood
+from .mcmc_three_stage_likelihood import (
+    FixedLikelihoodTarget, fixed_gap_ar1_gaussian_log_likelihood,
+    gaussian_log_likelihood, joint_cn_log_likelihood,
+)
 from .mcmc_three_stage_observations import (
     ObservationReleaseConfig,
     ThreeStageObservationContext,
@@ -73,6 +76,7 @@ class ThreeStagePosterior:
         end: int | None = None,
         member_chunk: int = 16,
         sampling_coordinate_system: str = "legacy_three_stage_v1",
+        likelihood_target: FixedLikelihoodTarget | None = None,
     ) -> None:
         if site not in release.config.sites or observations.site != site:
             raise ValueError("posterior site identity mismatch")
@@ -88,6 +92,13 @@ class ThreeStagePosterior:
             raise ValueError("invalid posterior forcing window")
         if member_chunk <= 0:
             raise ValueError("member_chunk must be positive")
+        target = FixedLikelihoodTarget() if likelihood_target is None else likelihood_target
+        if not isinstance(target, FixedLikelihoodTarget):
+            raise TypeError("likelihood target must be a frozen FixedLikelihoodTarget")
+        if target.target_id != "L0" and (gpp_resolution != "daily" or sr_resolution != "daily"):
+            raise ValueError("alternative targets require daily GPP and SR")
+        if target.cn_weight != 1 and not include_cn:
+            raise ValueError("weighted C/N target requires joint C/N")
         self.site = site
         self.prior = prior
         if sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
@@ -105,6 +116,7 @@ class ThreeStagePosterior:
         self.sr_resolution = sr_resolution
         self.cn_observation_cv = cv
         self.include_cn = bool(include_cn)
+        self.likelihood_target = target
         self.start = int(start)
         self.end = actual_end
         self.member_chunk = int(member_chunk)
@@ -113,6 +125,18 @@ class ThreeStagePosterior:
         self._boundary_sampling_active = False
         self.gpp_operator = observations.operator("GPP", gpp_resolution).window(self.start, self.end)
         self.sr_operator = observations.operator("SR", sr_resolution).window(self.start, self.end)
+        self.gpp_calendar_days = np.asarray(
+            [int(group[0]) // 24 for group in self.gpp_operator.forcing_hour_groups],
+            dtype=np.int64,
+        )
+        self.sr_calendar_days = np.asarray(
+            [int(group[0]) // 24 for group in self.sr_operator.forcing_hour_groups],
+            dtype=np.int64,
+        )
+        for days in (self.gpp_calendar_days, self.sr_calendar_days):
+            if days.size == 0 or np.any(np.diff(days) <= 0):
+                raise ValueError("flux calendar-day mapping is not strictly increasing")
+            days.setflags(write=False)
         snapshot_root = Path(release.config.snapshot_root)
         with Dataset(str(snapshot_root / "sites" / site / "input_data_v1.nc"), "r") as dataset:
             self.forcing = {
@@ -198,6 +222,7 @@ class ThreeStagePosterior:
             "gpp_output_policy": "hard_zero_v1",
             "contains_elm_truth": False,
             "fixed_test_access_for_uncertainty": False,
+            "likelihood_target": self.likelihood_target.identity(),
         }
 
     def evaluate(self, theta: Sequence[float] | np.ndarray) -> PosteriorResult:
@@ -260,10 +285,17 @@ class ThreeStagePosterior:
                         ll_gpp = float("-inf")
                         evaluation_error = "nonfinite_gpp_prediction"
                     else:
-                        ll_gpp = gaussian_log_likelihood(
-                            self.gpp_operator.observed, gpp_prediction,
-                            self.gpp_operator.observation_sigma, self.gpp_operator.surrogate_rmse,
-                        )
+                        if self.likelihood_target.gpp_rho is None:
+                            ll_gpp = gaussian_log_likelihood(
+                                self.gpp_operator.observed, gpp_prediction,
+                                self.gpp_operator.observation_sigma, self.gpp_operator.surrogate_rmse,
+                            )
+                        else:
+                            ll_gpp = fixed_gap_ar1_gaussian_log_likelihood(
+                                self.gpp_operator.observed, gpp_prediction,
+                                self.gpp_operator.observation_sigma, self.gpp_operator.surrogate_rmse,
+                                self.gpp_calendar_days, self.likelihood_target.gpp_rho,
+                            )
                     gpp_raw_min = float(np.min(gpp_raw_values))
                 if not np.all(np.isfinite(sr_values)):
                     ll_sr = float("-inf")
@@ -276,10 +308,17 @@ class ThreeStagePosterior:
                         if evaluation_error is None:
                             evaluation_error = "nonfinite_sr_prediction"
                     else:
-                        ll_sr = gaussian_log_likelihood(
-                            self.sr_operator.observed, sr_prediction,
-                            self.sr_operator.observation_sigma, self.sr_operator.surrogate_rmse,
-                        )
+                        if self.likelihood_target.sr_rho is None:
+                            ll_sr = gaussian_log_likelihood(
+                                self.sr_operator.observed, sr_prediction,
+                                self.sr_operator.observation_sigma, self.sr_operator.surrogate_rmse,
+                            )
+                        else:
+                            ll_sr = fixed_gap_ar1_gaussian_log_likelihood(
+                                self.sr_operator.observed, sr_prediction,
+                                self.sr_operator.observation_sigma, self.sr_operator.surrogate_rmse,
+                                self.sr_calendar_days, self.likelihood_target.sr_rho,
+                            )
                 ll_cn = 0.0
                 if self.include_cn:
                     soil = self.observations.soil_cn
@@ -292,6 +331,7 @@ class ThreeStagePosterior:
                             soil.observed_stocks, full_stocks, soil.depth_fraction,
                             soil.total_bias_correction, soil.covariance_by_cv[self.cn_observation_cv],
                         )
+                        ll_cn *= self.likelihood_target.cn_weight
                 results[int(original)] = self._evaluated_result(
                     log_prior=float(log_prior[original]),
                     log_likelihood_gpp=ll_gpp,
@@ -465,6 +505,7 @@ def load_three_stage_posterior(
     end: int | None = None,
     member_chunk: int = 16,
     sampling_coordinate_system: str = "legacy_three_stage_v1",
+    likelihood_target: FixedLikelihoodTarget | None = None,
 ) -> ThreeStagePosterior:
     prior = Prior18.from_directory(prior_id, prior_root)
     release = load_three_stage_release(prior=prior, config=surrogate_release)
@@ -482,4 +523,5 @@ def load_three_stage_posterior(
         end=end,
         member_chunk=member_chunk,
         sampling_coordinate_system=sampling_coordinate_system,
+        likelihood_target=likelihood_target,
     )
