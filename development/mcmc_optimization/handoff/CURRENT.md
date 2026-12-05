@@ -4,23 +4,36 @@
 
 - Campaign: `MCMC Optimization Development`.
 - Plan: `development/mcmc_optimization/MCMC_OPTIMIZATION_PLAN.md`.
-- Current plan SHA-256: `fbdf858b7254ac81962ddd81942e8f74ce8eb81f52cedad6d51838a34a8872f2`.
+- Current plan SHA-256: `b7dc29ae67e2d0225409f4ecc1be15de09366bad3639355f352133fda223d250`.
 - Historical locked plan identities remain: Iter001
   `46775c71d8fa333024be592673b1b3dcbfe4c7577c5656289ff4ad6465eaafc6`; Iter002--003
   `b302ee65fe8938abd6a5e1bf4d0931c43a298b336acc4c4e1afd120fa2f175ab`.
+- Iter011's historical plan identity remains
+  `fbdf858b7254ac81962ddd81942e8f74ce8eb81f52cedad6d51838a34a8872f2`.
 - Alignment: `aligned`; approved deviation `none`. The independent four-observable-first amendment
-  and the separately approved 2026-12-04 fixed-likelihood/candidate amendment are authoritative
-  prospectively. Completed iterations retain their historical plan identities and decisions.
+  and the separately approved 2026-12-04 fixed-likelihood/candidate amendment remain historical
+  authorities. The 2026-12-05 Phase 0 amendment is authoritative prospectively. Completed
+  iterations retain their historical plan identities and decisions.
 - 2026-12-04 user authorization: apply the exact fixed temporal-correlation, C/N-weight and
   calibration-candidate plan amendment in a separate local commit, then proceed to the separately
   approved consolidated Iter011 runtime contract. The approved text was placed after existing
   section 3.3 as section 3.4 to preserve section numbering; no scientific wording changed.
+- 2026-12-05 user authorization: apply the exact reviewed Phase 0 prospective amendment and
+  resulting plan identity in one separate local plan-amendment commit. This approval does not
+  initialize Iter012 or authorize Python execution, scheduler actions, new scientific artifacts,
+  push or merge.
 
 ## Live State
 
 - Current status: `closed`.
 - Current phase: `planning_only`.
 - Active iteration: none. Iter011 completed under the separately approved plan amendment and runtime contract; the only next direction is the unexecuted Iter012 production proposal. No job is active or unaccounted. The external root is `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter011_likelihood_production_preparation`; source/package hashes `0c6de639cf44f584a9564759311142941eeebb10910eb707fb7b1f22f3c9ae7d`/`dedffd8a98a6ad66f81dde97d3f778fbb21049431ad36965ff978be419a73a7b` remain frozen. User-approved bounded `5e-5` recovery and its original failures are preserved. Twelve of fourteen submissions, four of six shared retries and 1,935/2,500 non-MCMC calls were used. All twelve short chains and synthesis passed; combined 66-row terminal accounting SHA-256 `519a58d017f5adcab58c71da03c47e8ad16890b8ff43953dc89266abfccc3e93`; independent result review `pass`, SHA-256 `c3591b34502f8c3e13b066eb677758870838b167c8308137775a63d1c25ac10c`.
+- Prospective Iter012 alignment: the planning-only production proposal must be consolidated under
+  current plan SHA-256 `b7dc29ae67e2d0225409f4ecc1be15de09366bad3639355f352133fda223d250`,
+  including the estimation-only AR(1) policy, reusable initialization, matched L0/L1/W8
+  populations, bounded numerical-parity thread benchmark if proposed, and operational candidate
+  synthesis. The Iter011 proposal's numerical settings and resource estimates are not permanent
+  campaign requirements or approved runtime authority.
 - Active Iter009 job: none. Seven submissions, including approved pooled-IQR validation `24915285`, have complete job/leaf/batch/extern accounting: 195 rows, all `COMPLETED 0:0`, in `accounting/all_iter009_jobs_final.psv` SHA-256 `1b9a750fabfba95e965079edbce24ef67e13a00ecd4ef3614a409e76b20023ac`; sampler repeats 0/20. Scheduler checks and submission were performed outside the sandbox as requested. Exact approved-gate report `validation/pooled_iqr_attempt_001.json` SHA-256 `2695b394f2ab09dfe642bdf2036ce885f3d8de73c82abca2f3c3b631d68aeeae` validates 7,864,320 primary physical samples, per-run parity, pooled cross-run agreement and final-window stability. Maximum pooled-IQR ratios ABBY `3.912/3.352/3.322` and JERC `1.446/1.153/1.369` all exceed `0.25`; frozen independent R-hat/tau gates fail everywhere, so ranking is inconclusive. Frozen comparison SHA-256 `336fb53855691f81a0b8a9e95cb49bad9543e46afc8ab5214d599a3b3c2bb05a` and original attempt summary SHA-256 `090e9eb152460e4d16c18d656a9976423069176a436f66c0774ac0377f353827` remain intact; final published human summary SHA-256 `e6ee00ea241e003be9c6e7f48060c098c52e130919c9eee87a8fbe2b57f1fc42` reports the contracted gate. Independent read-only final result review `pass`, SHA-256 `51ba1415fcfc55d2bc63fd8bb49d6cd26a852ad9e82fb915ebd41b81e510916a`, removed the initial block. Original diagnostics batch MaxRSS `20971064K` approached its 20G allocation; no resource failure occurred.
 - Preflight `24888605`, archive `24888741`, and preparation `24888793` each completed `0:0` with terminal three-row accounting. Preflight projected elapsed 52.14 h ABBY and 25.39 h JERC below the 80%-walltime gates. Archive manifest SHA-256 `af05683cf43bca97e38d55dc7797a390bf0361783e793b22fc5739943d6b7b62`, independent review SHA-256 `3f5cc59c4e0899e3012cd935d57f2f8f818754c0251ed1536addbcd2358bc1b3`, and deletion record SHA-256 `730dd26c0d4e00967a5ee0a70c53f343a1f281ed5cd4acff466a711366cca22a` document removal of only sixty original ledgers and 8,306,370,712 bytes reclaimed. All sixty archives remain; historical validators and preflight retry require restoration. Preparation report SHA-256 `6d750f96889751589ff5043628b194487eb236362fe81f87d290e10f7cf74c2f` confirms ten saved populations/site and zero target-score difference; independent post-delete/preparation review passed and `validation/approved_preparation_gate.json` SHA-256 is `35adad0e7b3828caceb6b1426454ca420df03a5658fb17d4f88d630e47c79995`. Corrected source/package SHA-256 `d41bb43d729af951137093ea3ef5ea6bf92030890cdccc2ed72cd0828f85d886`/`e66e180a564306de13cdb3b256300ccc5158540bcfb51bc68577de294e35655c` passed independent package review. Output root `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter009_extended_mcmc_comparison`; new-root cap 160 GiB.
 - Active Iter008 job: none. All eight submitted jobs/arrays and 207 job/leaf/batch/extern rows are terminal/accounted; all 60 final sampler leaves and diagnostics completed `0:0`, while prior preflight/preparation failures remain preserved. Combined accounting SHA-256 `4a129259fc9def5b1dcf5604f40c8c26c3c6b19be410ed9d3876be37b66a51ae`. Total submissions 8/15, repeated sampler leaves 0/20.
@@ -38,8 +51,8 @@
   additional correction retry budgets used 2/10. F source and submitted
   package hashes were independently reviewed; static four-record reconciliation
   passed with preserved output SHA-256 `e696e6a7e0d8878b9b0b1d4266b0f5e3c2d9e2d823e4ae742ec3ed4ac0a22137`.
-- Last updated: `2026-12-04T07:24:00-07:00` for Iter011 corrected top-level status and strengthened passing static closeout validation.
-  All five Iter005 and all 16 Iter004 submissions remain terminal and reconciled.
+- Last updated: `2026-12-05T04:36:59-07:00` for the prospective Phase 0 plan identity and handoff
+  reconciliation. All five Iter005 and all 16 Iter004 submissions remain terminal and reconciled.
 - Selected profile: `development/hpc/puma_mcmc_worktree.md`, inheriting
   `development/hpc/puma.md`.
 - Last closed decision: `scientific_calibration_production_prepared_with_jerc_walltime_caveat`.
