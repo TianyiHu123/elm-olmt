@@ -133,7 +133,9 @@ member directories into a separate attempt archive before using this mode;
 the manager refuses to overwrite them. Keep the original full-row case pickle.
 
 `[spinup_postprocessing]` controls the spinup h1 driver tape and per-variable
-products; `[postprocessing]` keeps its historical meaning. In this workflow,
+products when hourly variables are requested. With `annual_only = True`, leave
+`variables` empty (or omit it); a nonempty list fails before case creation.
+The final spinup then writes one annual h0 tape without spinup h1 extraction; `[postprocessing]` keeps its historical meaning. In this workflow,
 spinup h0 explicitly includes annual stock/flux variables, including
 `TOTSOMC` and `TOTSOMN`. Hourly h1 retains native units and full vertical
 coordinates and writes the site's `lndgrid` view for TSOI, H2OSOI and NPP,

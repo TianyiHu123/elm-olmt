@@ -59,7 +59,7 @@ def load_config(config_file):
                     cfg[section][key] = float(value)
                 else:
                     if 'variables' in key:
-                        cfg[section][key] = [value] 
+                        cfg[section][key] = [value] if value else []
                     else:
                         if value:
                             cfg[section][key] = value 
@@ -88,6 +88,13 @@ def load_config(config_file):
 
     cfg = resolve_placeholders(cfg)
     return cfg
+
+
+def validate_spinup_postprocessing(cfg):
+    """Reject conflicting annual-only diagnostics before case/build targets exist."""
+    section = cfg.get('spinup_postprocessing', {})
+    if _as_efc_bool(section.get('annual_only', False), 'annual_only') and section.get('variables', []):
+        raise ValueError('annual-only final spinup cannot request hourly postprocessing variables')
 
 
 def _as_efc_bool(value, key='use_efc_lignin'):
@@ -234,6 +241,7 @@ def main():
 
     # Load configuration
     cfg = load_config(args.config)
+    validate_spinup_postprocessing(cfg)
     print(f"Loaded configuration from {args.config}")
     
     # Get machine info
