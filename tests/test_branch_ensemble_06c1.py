@@ -225,6 +225,22 @@ class BranchEnsemble06C1(unittest.TestCase):
                                                'noleap',201,201)
         self.assertEqual((indices[0],indices[-1],count),(1,8760,8760))
 
+    def test_fifty_year_hourly_grid_has_no_accumulated_clock_drift(self):
+        units='days since 0001-01-01 00:00:00'
+        base=float(date2num(DatetimeNoLeap(201,1,1),units,calendar='noleap'))
+        first=35*365*24
+        hours=first+np.arange(365*24,dtype=float)
+        bounds=np.column_stack((base+hours/24,base+(hours+1)/24))
+        stamps=bounds[:,1].astype('f4')
+        selected,count=inspect_hourly_intervals(stamps,bounds,units,
+                                                 'noleap',201,250,first_hour=first)
+        self.assertEqual((len(selected),count),(365*24,first+365*24))
+        shifted=bounds.copy()
+        shifted[100]+=2e-6
+        with self.assertRaisesRegex(ValueError,'shift, gap, duplicate, or overlap'):
+            inspect_hourly_intervals(shifted[:,1].astype('f4'),shifted,units,
+                                     'noleap',201,250,first_hour=first)
+
     def test_shared_branch_uses_requested_stage_walltime(self):
         case=SimpleNamespace(queue='shared', strict_member_paths=True,
                              case_walltime='01:20:00', compset='I1850CNPRDCTCBC',

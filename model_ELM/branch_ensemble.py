@@ -206,10 +206,11 @@ def inspect_hourly_intervals(time_values, bounds, units, calendar,
         raise ValueError('nonfinite time or time_bounds')
     origin = float(date2num(DatetimeNoLeap(int(startyear), 1, 1), units, calendar='noleap'))
     finish = float(date2num(DatetimeNoLeap(int(endyear)+1, 1, 1), units, calendar='noleap'))
-    hour = float(date2num(DatetimeNoLeap(int(startyear), 1, 1, 1), units,
-                          calendar='noleap')) - origin
-    if not np.isfinite(hour) or hour <= 0:
-        raise ValueError('invalid hourly CF time increment')
+    # Use the exact CF-unit conversion. Subtracting two large day offsets to
+    # derive one hour introduces ~5e-12 day error, which accumulates beyond the
+    # fixed 1e-6-day physical-grid tolerance over a 50-year history tape.
+    unit_kind = str(units).lower().split(' since ', 1)[0]
+    hour = {'days': 1.0 / 24.0, 'hours': 1.0, 'seconds': 3600.0}[unit_kind]
     atol = TIME_ATOL_DAYS * 24 * hour
     lower, upper = limits[:, 0], limits[:, 1]
     inside = (lower >= origin-atol) & (upper <= finish+atol)
