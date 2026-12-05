@@ -1,0 +1,32 @@
+[ABBY source]
+		PCT_SAND:units = "unitless" ;
+		PCT_CLAY:units = "unitless" ;
+		ORGANIC:units = "kg/m3 (assumed carbon content 0.58 gC per gOM)" ;
+[ABBY prepared]
+		PCT_SAND:units = "unitless" ;
+		PCT_CLAY:units = "unitless" ;
+		ORGANIC:units = "kg/m3 (assumed carbon content 0.58 gC per gOM)" ;
+[JERC source]
+		PCT_SAND:units = "unitless" ;
+		PCT_CLAY:units = "unitless" ;
+		ORGANIC:units = "kg/m3 (assumed carbon content 0.58 gC per gOM)" ;
+[JERC prepared]
+		PCT_SAND:units = "unitless" ;
+		PCT_CLAY:units = "unitless" ;
+		ORGANIC:units = "kg/m3 (assumed carbon content 0.58 gC per gOM)" ;
+[OSBS source]
+		PCT_SAND:units = "unitless" ;
+		PCT_CLAY:units = "unitless" ;
+		ORGANIC:units = "kg/m3 (assumed carbon content 0.58 gC per gOM)" ;
+[OSBS prepared]
+		PCT_SAND:units = "unitless" ;
+		PCT_CLAY:units = "unitless" ;
+		ORGANIC:units = "kg/m3 (assumed carbon content 0.58 gC per gOM)" ;
+[SOAP source]
+		PCT_SAND:units = "unitless" ;
+		PCT_CLAY:units = "unitless" ;
+		ORGANIC:units = "kg/m3 (assumed carbon content 0.58 gC per gOM)" ;
+[SOAP prepared]
+		PCT_SAND:units = "unitless" ;
+		PCT_CLAY:units = "unitless" ;
+		ORGANIC:units = "kg/m3 (assumed carbon content 0.58 gC per gOM)" ;
