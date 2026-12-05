@@ -8,6 +8,7 @@ import model_ELM
 from netCDF4 import Dataset
 from model_ELM.ensemble import _wrap_e3sm_stdio as wrap_e3sm_stdio
 from model_ELM.branch_ensemble import extract_bounded_history
+from model_ELM.efc_manifest import verify_member_sidecar
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from optparse import OptionParser
 
@@ -204,9 +205,16 @@ def run_postprocessing_only(case, n_workers):
     mycase=case
     selected=list(getattr(case,'selected_members',range(1,case.nsamples+1)))
     for n in selected:
+        if getattr(case,'efc_mode','') == 'member_manifest':
+            rundir=os.path.join(case.runroot,'UQ',case.casename,f'g{n:05d}')
+            verify_member_sidecar(case,n,rundir)
         require_completed_member(case,n)
     case.postproc_recovery=True
-    run_parallel_postprocess(n_workers)
+    if getattr(case,'postproc_vars',['legacy']):
+        run_parallel_postprocess(n_workers)
+    else:
+        case.output_member_ids=[f'g{n:05d}' for n in selected]
+        case.output_sample_rows=selected[:]
     case.create_pkl(outdir=case.OLMTdir+'/pklfiles/')
 
 def strict_resume_members(case, selected):
@@ -224,6 +232,7 @@ def strict_resume_members(case, selected):
         if os.path.islink(rundir):
             raise ValueError('refusing symlink member run directory: '+rundir)
         if os.path.isdir(rundir) and os.listdir(rundir):
+            verify_member_sidecar(case,n,rundir)
             require_completed_member(case,n)
             prior_complete.append(n)
         else:
@@ -301,6 +310,7 @@ def main():
         #Copy relevant files
         if not options.postproc_only:
           mycase.ensemble_copy(n_job)
+          verify_member_sidecar(mycase,n_job,rundir)
         if (mycase.noslurm == False):
           node_submit=get_node_submit(pactive,process_nodes,mynodes)
           # Same srun shape as the successful AD job 59897234.
@@ -315,7 +325,8 @@ def main():
         if (options.postproc_only):
             command='ls'
         else:
-            command = wrap_e3sm_stdio(command)
+            command = wrap_e3sm_stdio(command,
+                capture_efc=getattr(mycase,'efc_mode','')=='member_manifest')
         print(command)
         process_start_ns.append(time.time_ns())
         process = subprocess.Popen(command, shell=True, executable='/bin/bash', cwd=rundir)
@@ -345,6 +356,9 @@ def main():
 
     if mycase.postproc_vars:
       run_parallel_postprocess(options.n_postproc_workers)
+    elif getattr(mycase,'strict_member_paths',False):
+      mycase.output_member_ids=[f'g{n:05d}' for n in selected]
+      mycase.output_sample_rows=selected[:]
     mycase.create_pkl(outdir=mycase.OLMTdir+'/pklfiles/')
 
 #UQ part of code

@@ -1141,12 +1141,20 @@ class ELMcase():
 
   def efc_namelist_text(self):
     """Standalone Fortran namelist text for <RUNDIR>/efc_lignin.nml."""
+    if getattr(self, 'efc_mode', '') == 'member_manifest':
+      # Fail closed if the ensemble-only template is accidentally launched.
+      return ('&efc_lignin_inparm\n'
+              '  use_efc_lignin = .true.\n'
+              "  efc_lignin_file = ''\n"
+              '/\n')
     use = bool(getattr(self, 'use_efc_lignin', False))
     if use:
       fpath = os.path.abspath(str(getattr(self, 'efc_lignin_file', '') or ''))
+      if len(fpath) > 256 or "\n" in fpath or "\r" in fpath:
+        raise ValueError('EFC filename exceeds reader capacity or contains newline')
       return ('&efc_lignin_inparm\n'
               '  use_efc_lignin  = .true.\n'
-              "  efc_lignin_file = '" + fpath + "'\n"
+              "  efc_lignin_file = '" + fpath.replace("'", "''") + "'\n"
               '/\n')
     return ('&efc_lignin_inparm\n'
             '  use_efc_lignin = .false.\n'

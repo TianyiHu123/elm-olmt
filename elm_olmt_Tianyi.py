@@ -8,6 +8,7 @@ import configparser
 import argparse
 from model_ELM.branch_ensemble import (member_numbers, load_branch_manifest,
                                         assert_safe_branch_paths)
+from model_ELM.efc_manifest import load_efc_manifest
 
 
 def resolve_external_mode(external_init):
@@ -118,8 +119,19 @@ def parse_efc_config(cfg):
     sec = cfg['efc']
     use = _as_efc_bool(sec.get('use_efc_lignin', False), 'use_efc_lignin')
     raw = str(sec.get('efc_lignin_file', '') or '').strip().strip("'\"")
+    mode = str(sec.get('mode', 'single_file')).strip()
+    if raw and sec.get('member_manifest'):
+        raise ValueError('conflicting EFC single-file and member-manifest inputs')
     if not use:
+        if mode == 'member_manifest':
+            raise ValueError('EFC manifest mode requires use_efc_lignin=True')
         return False, ''
+    if mode == 'member_manifest':
+        if raw or not sec.get('member_manifest') or not sec.get('member_manifest_sha256') or not sec.get('forcing_root'):
+            raise ValueError('EFC manifest mode requires manifest, SHA, root and no single file')
+        return True, ''
+    if mode != 'single_file' or sec.get('member_manifest'):
+        raise ValueError('conflicting or unsupported EFC mode')
     if raw == '':
         print('Error: [efc] use_efc_lignin is true but efc_lignin_file is empty.')
         sys.exit(1)
@@ -408,7 +420,7 @@ def main():
             if not source_root:
                 source_root = str(next(iter(branch_manifest.values())))
                 source_root = str(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(source_root)))))
-            assert_safe_branch_paths((caseroot,runroot,exeroot), source_root,
+            assert_safe_branch_paths((caseroot,runroot) + ((exeroot,) if exeroot else ()), source_root,
                     protected_roots, production_root=production_root or None)
             external_init['source_root'] = source_root
             external_init['protected_roots'] = protected_roots
@@ -440,9 +452,20 @@ def main():
     # Optional standalone EFC sidecar (not user_nl_elm). Parsed once; applied
     # to every generated case. Site paths belong in the experiment config.
     use_efc_lignin, efc_lignin_file = parse_efc_config(cfg)
+    efc_manifest = None
+    if use_efc_lignin and cfg.get('efc',{}).get('mode') == 'member_manifest':
+        if branch_manifest is None or len(sites) != 1:
+            raise ValueError('EFC member manifest requires one-site final branch plus dependent historical')
+        spin_start = int(str(external_init['refdate'])[:4])
+        historical_start = int(cfg['run_lengths']['trans_startyear'])
+        efc_windows = {'spinup':(f'{spin_start:04d}-01-01',f'{spin_start+nyears_final-1:04d}-12-31'),
+                       'historical':(f'{historical_start:04d}-01-01',f'{historical_start+nyears_trans-1:04d}-12-31')}
+        efc_manifest = load_efc_manifest(cfg['efc']['member_manifest'],
+            cfg['efc']['member_manifest_sha256'],cfg['efc']['forcing_root'],sites[0],
+            int(nsamples),selected_members,efc_windows,require_complete=full_population)
     if use_efc_lignin:
         print('EFC lignin forcing ON')
-        print('  efc_lignin_file: '+efc_lignin_file)
+        print('  efc_lignin_file: '+(efc_lignin_file or 'member manifest; template is non-runnable'))
     else:
         print('EFC lignin forcing OFF (default or explicit)')
 
@@ -592,6 +615,9 @@ def main():
         compsets.append(compsets[-1])
         suffix.append(treatment_options[t]['name'])
         startyear.append(startyear[ncases_pretreatment-1]+ nyears[ncases_pretreatment-1])
+    if efc_manifest is not None and (len(compsets) != 2 or
+            not compsets[0].startswith('I1850') or not compsets[1].startswith('I20TR')):
+        raise ValueError('EFC manifest supports only final-spinup and dependent historical cases')
 
     print('\nELM simulation info:')
     multisite_scripts=[]
@@ -675,9 +701,17 @@ def main():
         # Create the case
         casename = case_names[site_s]+"_"+cases[c].compset+mysuffix
         if branch_manifest is not None:
+            planned_build = exeroot or os.path.join(runroot,casename,'bld')
+            assert_safe_branch_paths((os.path.join(caseroot,casename),
+                os.path.join(runroot,casename),planned_build),external_init['source_root'],
+                external_init['protected_roots'],production_root=external_init['production_root'] or None)
             reject_existing_branch_targets(caseroot,runroot,casename)
         print('Creating case: '+casename+'\n')
         cases[c].create_case(casename=casename, walltime=walltime[c])
+        if branch_manifest is not None:
+            assert_safe_branch_paths((cases[c].casedir,cases[c].rundir,cases[c].exeroot),
+                external_init['source_root'],external_init['protected_roots'],
+                production_root=external_init['production_root'] or None)
         cases[c].case_options={}
         if (site != ''):
             cases[c].siteinfo = siteinfo[site]
@@ -694,6 +728,13 @@ def main():
         # Standalone EFC sidecar settings (not namelist_options / user_nl_elm).
         cases[c].use_efc_lignin = use_efc_lignin
         cases[c].efc_lignin_file = efc_lignin_file
+        if efc_manifest is not None:
+            cases[c].efc_mode = 'member_manifest'
+            cases[c].efc_manifest = efc_manifest
+            cases[c].efc_manifest_path = cfg['efc']['member_manifest']
+            cases[c].efc_manifest_sha256 = cfg['efc']['member_manifest_sha256']
+            cases[c].efc_stage = 'spinup' if c == 0 else 'historical'
+            cases[c].efc_window = efc_windows[cases[c].efc_stage]
         # Add the treatment options (must be list format)
         if (istreatment[c]):
             tname = suffix[c]
@@ -760,7 +801,10 @@ def main():
         # Set postprocessing variables (final case or treatment case)
         if branch_manifest is not None and c == 0 and 'spinup_postprocessing' in cfg:
             section = cfg['spinup_postprocessing']
+            cases[c].spinup_annual_only = _as_efc_bool(section.get('annual_only',False),'annual_only')
             cases[c].postproc_vars = section.get('variables', [])
+            if cases[c].spinup_annual_only and cases[c].postproc_vars:
+                raise ValueError('annual-only final spinup cannot request hourly postprocessing variables')
             cases[c].postproc_startyear = section.get('startyear', startyear[c])
             cases[c].postproc_endyear = section.get('endyear', startyear[c]+nyears[c]-1)
             cases[c].postproc_freq = section.get('frequency', 'hourly')

@@ -24,6 +24,9 @@ prepare-only checks, and bounded recovery after a timeout. Start from the
 [`external_final_branch_ensemble.cfg`](examples/external_final_branch_ensemble.cfg)
 template and replace its site and path placeholders. The original full sample
 matrix and member IDs remain in use when a pilot selects a subset.
+The same guide documents opt-in `[efc] mode = member_manifest`, which selects
+immutable forcing by original member and simulation stage, plus annual-only
+final-spinup output and the fresh isolated EFC build path.
 
 ## Standalone Hybrid Forcing Surrogate
 

@@ -6,6 +6,7 @@ import datetime
 import matplotlib.pyplot as plt
 from .branch_ensemble import (stage_branch_member, require_dependent_finidat,
                               assert_safe_branch_paths)
+from .efc_manifest import verify_member_sidecar
 
 def _walltime_to_seconds(walltime):
     if isinstance(walltime, (int, float)):
@@ -33,7 +34,7 @@ def _seconds_to_walltime(seconds):
 
 E3SM_ERROR_LOG = 'e3sm_error.txt'
 
-def _wrap_e3sm_stdio(exe_cmd, error_log=E3SM_ERROR_LOG):
+def _wrap_e3sm_stdio(exe_cmd, error_log=E3SM_ERROR_LOG, capture_efc=False):
     """Launch ELM without writing PIO warning floods to disk.
 
     SCORPIO prints 'PIO: WARNING ... not contiguous' on stderr for every
@@ -41,8 +42,10 @@ def _wrap_e3sm_stdio(exe_cmd, error_log=E3SM_ERROR_LOG):
     and strip that warning from stderr; component logs (lnd.log, cpl.log)
     still capture real model output. Keep only this targeted PIO filter.
     """
-    return (exe_cmd +
-            ' >/dev/null 2> >(grep -v --line-buffered "PIO: WARNING" > '
+    stdout = (' > >(grep --line-buffered "efc_" > efc_reader.log)' if capture_efc
+              else ' >/dev/null')
+    return (exe_cmd + stdout +
+            ' 2> >(grep -v --line-buffered "PIO: WARNING" > '
             + error_log + ')')
 
 def _is_transient_ensemble_case(case):
@@ -550,6 +553,7 @@ def ensemble_copy(self, ens_num):
   #  ierr = self.putncvar(myfile, 'fates_seed_alloc_mature', param2)
   if getattr(self, 'branch_manifest', None):
       stage_branch_member(self, ens_num, ens_dir)
+  verify_member_sidecar(self, ens_num, ens_dir, write=True)
 
 def plot_ensemble(self, myvar, percentiles=[1, 5, 25, 50, 75, 95, 99], factor=1, plot_param=False):
     UQ_output = './UQ_output/' + self.casename + '/ensemble'

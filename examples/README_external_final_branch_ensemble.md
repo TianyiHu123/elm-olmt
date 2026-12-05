@@ -1,5 +1,69 @@
 # External final-spinup ensemble branch
 
+## Member-specific EFC forcing (opt-in)
+
+The strict one-site external final-spinup branch and its dependent historical
+case may use separate immutable EFC files for each original member and stage:
+
+```ini
+[efc]
+use_efc_lignin = True
+mode = member_manifest
+member_manifest = /absolute/accepted/site/manifest/forcing_members.csv
+member_manifest_sha256 = <SHA-256 of that CSV>
+forcing_root = /absolute/accepted/forcing/attempt
+```
+
+The forcing CSV requires `site`, `member_id`, one-based `sample_row`, both
+`spinup_efc_lignin_file` and `historical_efc_lignin_file`, their SHA-256 values,
+the shared reference ID and SHA, and the stage start/end/day fields. Its
+canonical paths are `<forcing_root>/<site>/members/gNNNNN/efc_lignin_<stage>_<firstyear>_<lastyear>.nc`.
+OLMT joins this CSV to the independent original checkpoint manifest by the
+site and original member/row. The full original matrix stays in use even when
+`selected_members = g00001,g00421` selects a two-member run. The final stage
+uses the spinup column; the dependent historical stage uses the historical
+column. Selected files are checked against their hashes, decoded noleap dates,
+geometry and stage identity before CIME creation. The manifest and input hash
+are checked again just before each member launch or retained-member recovery.
+No forcing file is copied into member runs. A manifest-enabled template has an
+ON sidecar with an empty filename and must never be launched as a model run.
+The manager writes each member's final sidecar after normal namelist and
+restart staging. The compact `efc_reader.log` in each member run retains the
+Fortran file, record/layer and segment-coverage lines. Existing absent `[efc]`
+and explicit OFF settings remain OFF;
+legacy ON with `efc_lignin_file` keeps its single-file behavior. Supplying
+both interfaces is rejected.
+
+For a fresh EFC build, leave `exeroot` empty. OLMT checks the planned isolated
+`<runroot>/<finalcase>/bld`, compiles there, then shares that verified build
+path with the dependent historical case. Keep `caseroot` and `runroot` distinct,
+and put both under the declared isolated `production_root`. On Perlmutter,
+run preparation on a compute node with the approved OLMT Python:
+
+```bash
+/global/common/software/m4803/conda/envs/OLMT_pm_TianyiPY311/bin/python \
+  elm_olmt_Tianyi.py --config /absolute/new/site.cfg --prepare-only
+```
+
+The generated `case.submit_ensemble` files are submitted as a pair, with
+`afterok:<final_job_id>` on historical. The historical same-member 0251
+`finidat` is required when its member starts, not during `--prepare-only`.
+On a failed final job, leave the dependent job unstarted and inspect the
+retained logs. `--resume_strict` and `--postproc_only` accept retained EFC
+members only when their sidecar and input still match the prepared manifest;
+they assume all other inputs are unchanged. No historical partial-run recovery
+is added.
+
+For a production-style 50-year spinup, set
+`[spinup_postprocessing] annual_only = True` with an empty `variables` value.
+It writes annual h0 C/N and stock/flux fields and five-year restarts, with no
+hourly h1 driver tape or hourly postprocessing. A bounded diagnostic pilot can
+leave `annual_only = False` and request a few hourly rate/scalar variables.
+Historical `[postprocessing]` retains the site's full hourly variable list and
+its own configured start/end years. `per_variable_only=True` retains native
+NetCDF dimensions and units without large aggregate pickle time series; the
+pickle still records original selected IDs and rows.
+
 `external_final_branch_ensemble.cfg` is the opt-in ELM+DATM full-component
 branch workflow. It creates a final-spinup ensemble at the supplied reference
 date and a dependent historical ensemble initialized from each member's new

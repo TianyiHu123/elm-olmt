@@ -68,6 +68,8 @@ def assert_safe_branch_paths(targets, source_root, protected_roots=(), productio
                 raise ValueError('branch target overlaps a protected source/accepted root: '+str(target))
         if production is not None and production not in target.parents:
             raise ValueError('branch target is outside its isolated production root: '+str(target))
+    if any(Path(p).absolute() != Path(p).resolve() for p in targets):
+        raise ValueError('branch target uses a symlink or path alias')
     return resolved
 
 
