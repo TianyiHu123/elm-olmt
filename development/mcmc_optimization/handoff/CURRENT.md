@@ -4,7 +4,8 @@
 
 - Campaign: `MCMC Optimization Development`.
 - Plan: `development/mcmc_optimization/MCMC_OPTIMIZATION_PLAN.md`.
-- Current local plan SHA-256: `73b4771779f0fc8e5c74123aa25c4ff061770b3825f40f9017633e9daeae59f8`.
+- Current local plan SHA-256: `c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8`.
+- Previous local plan SHA-256 (Iter012--013): `73b4771779f0fc8e5c74123aa25c4ff061770b3825f40f9017633e9daeae59f8`.
 - Previous pushed plan SHA-256: `b7dc29ae67e2d0225409f4ecc1be15de09366bad3639355f352133fda223d250`.
 - Historical locked plan identities remain: Iter001
   `46775c71d8fa333024be592673b1b3dcbfe4c7577c5656289ff4ad6465eaafc6`; Iter002--003
@@ -13,8 +14,9 @@
   `fbdf858b7254ac81962ddd81942e8f74ce8eb81f52cedad6d51838a34a8872f2`.
 - Alignment: `aligned`; approved deviation `none`. The independent four-observable-first amendment
   and the separately approved 2026-12-04 fixed-likelihood/candidate amendment remain historical
-  authorities. The 2026-12-05 Phase 0 amendment is authoritative prospectively. Completed
-  iterations retain their historical plan identities and decisions.
+  authorities. The 2026-12-05 Phase 0 amendment and the 2026-12-06 PPE2 integration amendment
+  are authoritative prospectively. Completed iterations retain their historical plan identities
+  and decisions.
 - 2026-12-04 user authorization: apply the exact fixed temporal-correlation, C/N-weight and
   calibration-candidate plan amendment in a separate local commit, then proceed to the separately
   approved consolidated Iter011 runtime contract. The approved text was placed after existing
@@ -28,11 +30,20 @@
   flux group qualifies, replaces individual C/N selection errors with marginal-standardized
   absolute log-stock ratios, and preserves `ppe1_prior_unit_logit_boundary_v2`. The approved
   amendment is committed locally without push; it is not an Iter012 runtime contract.
+- 2026-12-06 user response `Approved.` authorized the exact prospective PPE2 plan diff and
+  narrow workflow clarification presented during the Iter014 read-only bootstrap, handoff
+  reconciliation, and one scoped local no-push amendment commit. Resulting plan SHA-256 is
+  `c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8`;
+  workflow SHA-256 is `5d55cbfd76aeee00d36f5e98629a2f41815c84ed324f8de41ecb3bc8b7547b10`.
+  This amendment does not authorize Iter014 initialization, repository Python, branch merge,
+  output-root creation, scheduler operations, observation publication, runtime retries, or
+  an Iter014 closeout commit. The next action is one consolidated Iter014 runtime approval package.
 
 ## Live State
 
 - Current status: `closed`.
-- Current phase: `closed` (Iter013 scientific products, export and report validated; closeout commit is the final authorized lifecycle action).
+- Current phase: `closed` for Iter013; prospective Iter014 is `ready_for_kickoff_approval` and
+  remains uninitialized.
 - Active iteration: none. Active Slurm job: none. Last completed iteration: `iter013`.
 - Iter013 decision `ppe1_products_finalized_parameter_exports_validated_and_ppe2_integration_plan_ready`; acceptance `pass_with_scientific_limits`; plan SHA-256 `73b4771779f0fc8e5c74123aa25c4ff061770b3825f40f9017633e9daeae59f8`, aligned, deviation none. The [authoritative report](../iterations/iter013.md), [compact summary](../summaries/iter013/summary.md) and [PPE2 integration report](../summaries/iter013/PPE2_INTEGRATION_READINESS.md) record the result. External root `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter013_ppe1_finalization_ppe2_readiness` has published corrected PPE1 F01–F11 products, ABBY/JERC parameter exports and the primary integration report. Final integrity SHA-256 `677f93a4cda775c678990c4fecd21c8ed089eede9c71475b40e0fce3e6ea850c` passed. All nine submissions are terminal `COMPLETED 0:0`, 33 accounting rows SHA-256 `2d776eee00073a48693029c1c4eb737d7fb84270ec218c128d2c64a1ff4a02ed`; submissions 9/10, shared retries 2/3, root at the final-integrity checkpoint 698,355,273 bytes under 4 GiB. Independent staged science/export/report review and static `ITER013_FOUR_RECORD_VALIDATE_PASS jobs=9 rows=33 figures=30 exports=2` passed. Four-site source audit found zero SOAP QC-accepted finite nighttime GPP, blocking unchanged release_0003 production. **Terminal declaration:** no push, merge, Iter014 initialization, release_0003 publication, ELM run or PPE2 calibration is authorized. Only the approved scoped local no-push Iter013 closeout commit remains after independent closeout-record review.
 - Iter012 decision `reusable_pipeline_and_two_site_calibration_candidates_released`; acceptance
@@ -84,11 +95,17 @@
   additional correction retry budgets used 2/10. F source and submitted
   package hashes were independently reviewed; static four-record reconciliation
   passed with preserved output SHA-256 `e696e6a7e0d8878b9b0b1d4266b0f5e3c2d9e2d823e4ae742ec3ed4ac0a22137`.
-- Last updated: `2026-12-06` for Iter013 final closeout. All five Iter005 and all 16 Iter004 submissions remain terminal and reconciled.
+- Last updated: `2026-12-06` for the prospective PPE2 plan/workflow amendment and Iter014
+  kickoff handoff. All five Iter005 and all 16 Iter004 submissions remain terminal and reconciled.
 - Selected profile: `development/hpc/puma_mcmc_worktree.md`, inheriting
   `development/hpc/puma.md`.
 - Last closed decision: `ppe1_products_finalized_parameter_exports_validated_and_ppe2_integration_plan_ready` (Iter013).
-- Current authority: Iter013 runtime and publication authority has ended; the one scoped local no-push closeout commit remains after independent record review. PPE2 integration, observation release_0003 generation, ELM runs, branch merge, push and later calibration require separate authorization.
+- Current authority: planning-only. The prospective PPE2 plan/workflow amendment was applied and
+  committed locally without push under the 2026-12-06 approval. Iter013 is closed; no active job
+  or Iter014 scaffold exists. PPE2 integration, observation release_0003 generation, repository
+  Python, scheduler operations, branch merge, Iter014 closeout commit, push, ELM runs, and later
+  calibration require separate runtime authorization. The consolidated Iter014 kickoff package
+  must bind the new plan identity.
 
 ## Iter011 Closeout
 

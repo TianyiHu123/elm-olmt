@@ -70,7 +70,8 @@ campaign-plan amendment.
 - Infer exactly 18 physical ELM parameters. Do not add fitted observation-error, covariance,
   bias, depth-fraction, or other nuisance dimensions.
 - `prior_id=ppe1` is the active baseline. `prior_id=ppe2` is optional implementation support and
-  scientifically inactive until compatible PPE2 surrogate and uncertainty products exist.
+  scientifically inactive until its compatible surrogate, observation, uncertainty, depth, prior,
+  and coordinate dependencies pass the separately approved PPE2 integration gates.
 - Every candidate pool, posterior evaluation, chain, checkpoint, diagnostic, and result records
   `prior_id`, exact parameter order/schema, source identities, support, transforms, and seed.
 - Preserve conditional `k_s4` support and normalization for the selected prior and conditional
@@ -105,11 +106,13 @@ campaign-plan amendment.
 - Surrogate training, tuning, selection, robustness, uncertainty estimation, and validation use
   only the allowed development population. Protected fixed-test members remain excluded from
   those uses and from estimating surrogate likelihood uncertainty.
-- For the fixed PPE1 depth observation operator only, Section 1.2 of the current campaign plan
-  explicitly requires the complete 1,024-member PPE1 preprocessing ensemble for the C/N depth
-  fractions, depth-residual means, and paired depth covariance. This exception does not make the
-  205 protected members independent evaluation data for the combined surrogate-plus-depth
-  operator and grants no other fixed-test use.
+- For the fixed PPE1 depth observation operator, Section 1.2 of the campaign plan requires
+  the complete 1,024-member PPE1 preprocessing ensemble for C/N depth fractions, depth-residual
+  means, and paired depth covariance. A separately approved prospective PPE2 plan amendment may
+  authorize the same depth-only use of its complete eligible 1,024-member preprocessing ensemble
+  after PPE2-specific source and operator validation. In either case, the 205 protected members
+  are not independent evaluation data for the combined surrogate-plus-depth operator; this
+  exception grants no other fixed-test use.
 - Likelihood construction may consume that frozen full-ensemble depth operator together with the
   separately frozen development-only surrogate uncertainty; it must preserve both provenance
   populations and the resulting statistical-independence caveat.
