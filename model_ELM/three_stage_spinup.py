@@ -48,7 +48,7 @@ def normalize_mlp_config(config: Mapping[str, Any]) -> Dict[str, Any]:
     alpha = float(config.get("alpha", float("nan")))
     require(math.isfinite(alpha) and alpha >= 0.0, "alpha must be finite and nonnegative")
     max_iter = int(config.get("max_iter", 0))
-    require(max_iter == 800, "max_iter must be 800")
+    require(max_iter in {800, 3200}, "max_iter must be 800 or 3200")
     random_state = int(config.get("random_state", -1))
     require(random_state == 42, "random_state must be 42")
     return {

@@ -405,3 +405,113 @@
   only empirical uncertainty; temporary unbacked `/xdisk` storage.
 - Campaign-plan amendment recommendation: `none`.
 - Next direction: Iter016 is terminal. No next iteration is proposed or authorized.
+
+## iter017 - generalized surrogate configuration and MCMC compatibility handoff
+
+- Closed: `2026-11-30T15:47:29-07:00`; status/work type `completed` / `implementation`.
+- Objective/result: generalize the active preparation, direct sequential fit, evaluation,
+  release and inference paths for configured site/time/member campaigns while preserving
+  PPE1 behavior; `pass`.
+- Decision: `generalized_implementation_validated`. The separately approved prospective
+  campaign-plan amendment has SHA-256 `5d2ef1572cf7d3643fa270ad8f65e10820eba70b44a59215046c35c918c5e2d5`;
+  completed historical records were preserved.
+- PPE1 parity: 45 comparisons across ABBY/JERC, two held-out members, two 48-hour windows,
+  five outputs and the production CLI had zero failures and zero maximum absolute difference
+  at fixed `rtol=atol=1e-6`; exact snapshot, release, artifact and fixed-test oracle hashes
+  passed.
+- Four-site technical fixture: ABBY/JERC/OSBS/SOAP had separate 48/72/96/120-hour selected
+  periods after five-year no-leap climatology prefixes. Two bounded development-only 4/2
+  repetitions, preparation/reload, 24-row validation reports, serialized inference, release
+  inventory, production CLI, GPP gate, target-free provenance, and 22 negative cases passed.
+- Independent read-only reviews passed for package, preflight, parity, fixture and MCMC handoff.
+  Runtime source manifest `926b06a5619ad876c005180e835c80d3d366ab53f23e7e3b920c733e206a9121`.
+  Compact evidence and implementation-profile handoff are in `summaries/iter017/`.
+- Accounting: jobs `24872456`, `24872514`, `24872547` all completed `0:0`; no retry or
+  cancellation. External root uses 26,411,611 bytes, below the approved caps.
+- Boundary: technical validation only; no production PPE2 preparation or refit, robustness,
+  MCMC merge/change/run, historical release edit, push, or Iter018 authority. PPE2 conditional
+  `k_s4` and MCMC PPE1-only prior/release/observation-time restrictions remain separate.
+- Campaign-plan amendment recommendation: `none` beyond the approved prospective revision.
+  Iter017 is terminal. Production PPE2 preparation may be proposed as Iter018 only through
+  a fresh consolidated package and approval.
+
+## iter018 - generalized surrogate hardening and resource characterization
+
+- Status/work type `completed` / `implementation`; objective: harden v2 scientific input,
+  artifact/configuration binding, bounded memory, and MCMC-facing prediction while preserving
+  PPE1 behavior; result `pass`, decision `generalized_hardening_validated`.
+- The separate durable campaign-plan consolidation was completed before locking Iter018 SHA-256
+  `4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0`;
+  alignment `aligned`, deviation `none`; historical iteration identities remain unchanged.
+- Four-site fixture scanned 4,037,548 scientific values, passed 22 prior and 12 new negative
+  cases, and matched 20/20 array predictions at `member_chunk=16`. PPE1 oracle reproduced
+  the exact Iter017 report hash: 45/45 comparisons, zero maximum difference at fixed
+  `rtol=atol=1e-6`; a 16-member array extension matched all five outputs.
+- Bounded 2M/16M fixture-derived GPP/SR benchmark used at most two MLP iterations;
+  batch MaxRSS `7581868K`, 2.88 GB peak scratch. Resource recommendations in
+  `summaries/iter018/resource_characterization.md` combine these observations with
+  Iter015/016 accounting; baseline and each robustness leaf 32 CPU/160 GB/24 h/100 GiB
+  scratch, `%4` only with 640 GB/400 GiB aggregate capacity; all-development refit
+  40/200/24 h/100 GiB. Allocated CPU counts mainly obtain Puma memory; effective fitting
+  used about one CPU. Full-convergence and production-row scaling remain unmeasured.
+- Independent package, fixture, parity, benchmark, resource and MCMC handoff reviews cleared
+  the gates with benchmark limitations recorded. Reviewed source manifest
+  `66074f4034dbcb691afb5fc6639ec10382611509bcd0e1aec622a5fa100573bf`.
+  Additive MCMC profile and preserved PPE1 release identities are in `summaries/iter018/`.
+- Jobs `24887259`, `24887289`, `24887363`, and `24887402` all completed `0:0` with
+  parent/batch/extern accounting; no retry or cancellation. No production PPE2 work,
+  stable release publication, MCMC merge/change/run, historical release change, push or next runtime was
+  authorized. The technical fixture does not establish production PPE2 skill.
+- Campaign-plan amendment recommendation: `none` after the separately completed revision.
+  Iter018 is terminal; no subsequent iteration is proposed or authorized.
+
+## iter019 - four-site PPE2 data initialization and snapshot publication
+
+- Status/work type `completed` / `data_initialization`; result `pass`; decision `ppe2_four_site_snapshot_validated`. Campaign plan SHA-256 `4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0`, alignment `aligned`, deviation and amendment `none`.
+- ABBY/JERC/OSBS/SOAP each have 1,024 eligible PPE2 members and independently resolved no-leap 61,320-hour source axes with complete-day model window `[720,61320)` (60,600 hours). Four-site `H=242400` gives 158,772,000 training rows for 655 members, 39,753,600 validation rows for 164, 198,525,600 all-development rows for 819, and 49,692,000 fixed-test structural rows for 205.
+- Original monthly forcing records/timestamps, portable auxiliary C/N files, ordered 18-parameter matrix and explicit member mapping were retained. Source-to-prepared checks passed; complete v2 scientific scan covered 504,077,036 values. Low positive stock members passed simulation-quality and restart reconstruction checks without a NEON-distance filter. Fixed-test targets were not used for fitting, selection, uncertainty or performance evaluation.
+- Published immutable PPE2 catalog and snapshot `r0001` SHA-256 `469bd37871f1ba88bf74b7fd670291c8645548b1cbec550017d63f339cbcd334`; scientific scan SHA-256 `27f3bcf5ee5275887ed8a4f16f1a15c2868e2d48c401235b85a71f85e06a6b9f`. Distinct PPE2 split SHA-256 `27ac2e43bc531b73359233a56c5cc57a139531626db17f2b3247c50381216936` binds matrix `fc552490...` while retaining deterministic 819/205 member IDs. Generalized reader reload passed. PPE1 snapshot/releases remain unchanged.
+- Independent read-only review passed with the documented limitation that original ELM history files and their raw flux unit attributes were not transferred to Puma; locked postprocessing provenance and pickles support the inherited units. Jobs `24888738` and `24888890` failed on diagnosed preflight and metadata-contract errors; `24888767`, `24888812`, and `24889200` completed `0:0`. All five were terminally reconciled; one minimal preflight and one shared operational retry were used, no cancellation.
+- [Resource estimates](summaries/iter019/resource_estimate.md) use actual site windows and successful validation accounting; future fitting shapes/concurrency remain provisional. Published and retained run roots are each below 16 GiB. No training, robustness, search, fixed-test performance evaluation, release, MCMC integration, push or next runtime. Iter019 is terminal; a new kickoff is required for future work. Four-record validator and one authorized local no-push closeout commit record the result.
+
+## iter020 - four-site PPE2 full-chain baseline and production resources
+
+- Status/work type `completed` / `experiment`; result `pass`; decision `four_site_ppe2_baseline_characterized`. Campaign plan SHA-256 `4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0`, alignment `aligned`, amendment `none`.
+- Locked PPE2 `r0001` snapshot, distinct global split and exact Iter015 split-0 655/164 development members. ABBY/JERC/OSBS/SOAP used `[720,61320)`, full antecedent forcing, 158,772,000 training and 39,753,600 held-out hourly rows per flux stage. Frozen 25/43/44 features, train-only scalers, direct predicted upstream inputs and physical `hard_zero_v1` GPP gate were preserved; no 205-member fixed-test performance access.
+- Pooled validation physical C/N R² 0.824/0.854 and log R² 0.522/0.544. Pooled low-stock physical R² -5.098/-6.024 for C/N on 30 members/target; positive low-stock bias recurred at all sites. Pooled hourly/daily GPP R² 0.931/0.910 and SR R² 0.822/0.829; SOAP/ABBY hourly SR R² 0.579/0.639. Exact GPP gate clipped 16,343,157 hourly negatives; negative SR remained at 270,185 hourly rows (0.680%). All site/pool metrics, residual quantiles, four NetCDF prediction/truth/residual files, parity and joint figures are retained.
+- Independent metric replay passed 1084 fields at `rtol=atol=1e-6`, and read-only fit/evaluation reviewers passed with concerns. Fit job `24890246` completed in 12:29:59, MaxRSS `68100260K`, peak allocated scratch 29,214,064,640 bytes; GPP 75 and SR 24 optimizer iterations. Both spinup C/N models reached the frozen 800-iteration limit with warnings. Evaluation `24906585` completed in 6:29, MaxRSS `3155712K`; [resource characterization](summaries/iter020/resource_characterization.md) refines future allocation guidance.
+- Failed preflight `24890064` and approved corrected retry `24890206` are preserved; all four submissions have terminal parent/batch/extern accounting, one of eight retries used, no cancellation. Technical/provenance/scope/resource gates passed with no absolute performance threshold or post-result tuning. [Compact summary](summaries/iter020/summary.md) and the external run root retain hashes and evidence.
+- Low-stock C/N errors, spinup warnings and weaker SOAP/ABBY SR support a separately approved, predeclared optimization experiment before unchanged 20-fold robustness. One split is not release-qualified uncertainty. No all-development refit, fixed-test evaluation, release, MCMC integration, historical edit, push, merge or subsequent runtime authority. Iter020 is terminal after four-record validation and one scoped local no-push commit.
+
+## iter021 - four-site PPE2 spinup configuration screen and frozen SR attribution
+
+- Closed `2026-12-02T00:08:24-07:00`; status/work type `completed` / `experiment`; acceptance `pass`, screen result `no_winner`, decision `iter021_screen_no_winner_baseline_retained`. Campaign plan SHA-256 `4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0`, alignment `aligned`, amendment `none`.
+- Immutable Iter019 PPE2 `r0001` snapshot and global 819/205 split, exact first five synchronized Iter015 655/164 development splits, and Iter020 four-site `[720,61320)` evidence were reused. Twenty-four tanh/L-BFGS spinup configurations gave 120 paired C/N fits. Training-only site/target fifth-percentile low-stock thresholds and locked pooled/log, bias, physical and site no-regression gates were independently checked. The 205 fixed-test members were excluded from fitting, selection, performance and uncertainty.
+- No configuration qualified. Iter020 baseline ID 12 `(64,32)`, alpha 10, 800 iterations scored `0.591187` pooled log RMSE and `1.814428` low-stock log RMSE. IDs 14/15 achieved the best primary `0.553332` but worsened low-stock bias and physical C/N; ID 2 achieved the best low-stock `1.668760` but failed carbon bias and site gates. Convergence warnings were recorded without automatic rejection. All 24 candidate ranks/reasons, 120 split scores and member-level site predictions are retained.
+- Frozen Iter020 A-D SR paths exactly replayed case A and substituted ELM C/N, gated ELM GPP, or both only in B/C/D. Pooled hourly SR RMSE A/B/C/D `0.907049/0.626083/0.873532/0.606218`; ABBY `0.841374/0.463378/0.807238/0.453355`; SOAP `0.640023/0.446998/0.621932/0.440204`. Independent validation passed 40 site/pooled hourly/daily rows and 600 fields. No ELM GPP truth was negative. The larger B improvement suggests a strong C/N-related descriptive pathway, with shifted diagnostic inputs and non-additive effects; it is neither causal decomposition nor deployment uncertainty.
+- The user chose close after reviewing the no-winner checkpoint. Iter020 spinup ID 12 remains retained; conditional CPU benchmark, matched full-chain fit and evaluation were skipped. No full-chain comparison, 20-fold robustness, all-development refit, fixed-test performance, stable release or MCMC integration. The [compact summary](summaries/iter021/summary.md), [resource characterization](summaries/iter021/resource_characterization.md), and [report](iterations/iter021.md) retain exact evidence and the external root. Four job scopes `24910285`, `24910363_[0-23]`, `24910882`, `24911004` completed `0:0` with all steps terminal; no active job, retry or cancellation. Independent read-only reviews and four-record closeout validation passed. One scoped local no-push commit closes Iter021; no next runtime is proposed or authorized.
+
+## iter022 - final four-site PPE2 spinup selection and hourly-thread benchmark
+
+- Status/work type `completed` / `experiment`; result `pass`; decision `final_ppe2_spinup_configuration_selected`. Campaign plan SHA `4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0`, aligned, amendment none. Immutable PPE2 `r0001` inputs, first five synchronized 655/164 development splits and four sites ABBY/JERC/OSBS/SOAP were used; 205 fixed-test members excluded.
+- Thirty exact configurations and 150 paired C/N split fits completed; four historical overlaps were rerun because Iter021 lacked installed-library execution identity. The new prospective locked rule selected sole eligible ID 27 `(64,32)`, alpha 5, relu, L-BFGS, 800 iterations, seed 42 over baseline ID 28. Five-split pooled C/N log RMSE `0.572325` versus `0.591187`, low-stock log RMSE `1.744361` versus `1.814428`, five primary wins and bounded physical/site trade-offs passed. Split-4 low-stock worsened, and all ten selected C/N fits had nonfatal max-iteration warnings. No retrospective Iter021 decision change.
+- Mandatory 24-trial, 262000-row/two-epoch stage benchmark found no qualifying 2/4/8-thread acceleration; retain one thread each for frozen GPP and SR. All trial identities, losses, predictions, effective threads and resource gates passed independent read-only review. [Summary](summaries/iter022/summary.md), [resource characterization](summaries/iter022/resource_characterization.md) and external root `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/three_stage_surrogate/iter022_ppe2_final_spinup_threading` retain complete evidence.
+- Preflight `24913052`, screen array `24913126_[0-29]`, aggregate `24913339`, benchmark `24913455` all terminal parent/batch/extern `COMPLETED 0:0`, including 30/30 leaves; four planned submissions, zero retries/cancellations, no active job. First separately approved 20-repetition robustness leaf must confirm the selected full-chain configuration and resource use; four-site release needs a later separate kickoff. No full-resolution hourly fit, full-chain confirmation, robustness, refit, fixed-test performance, stable release, MCMC integration, plan amendment, push or merge occurred. One scoped local no-push commit closes after four-record validation.
+
+## iter023 - four-site PPE2 full-chain robustness and MCMC-compatible uncertainty
+
+- Status/work type `completed` / `experiment`; acceptance `pass`; decision `ppe2_four_site_full_chain_robustness_characterized`. Campaign plan SHA-256 `4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0`, alignment `aligned`, amendment `none`.
+- Immutable PPE2 r0001 snapshot, global 819-development/205-fixed-test split, fresh four-round/20-fold synchronized 655/164 development manifest and ABBY/JERC/OSBS/SOAP `[720,61320)` windows were locked. Twenty independent frozen Iter022 spinup → GPP → SR chains fit with one numerical-library thread and passed target-free, exact physical `hard_zero_v1`, artifact reload and compact-evidence gates; fixed-test members were excluded from fit, selection, performance and uncertainty.
+- Twenty-repetition mean pooled held-out hourly/daily GPP R² `0.921144/0.889239` and RMSE `3.751763/2.095370`; SR R² `0.812944/0.820145` and RMSE `0.913093/0.879512` gC/m²/day. Pooled physical C/N mean R² `0.817314/0.818980`, log mean R² `0.656304/0.667076`. Descriptive comparison with Iter020 has different spinup and validation assignments; no predictive threshold or post-result tuning. SOAP training-fifth-percentile low-stock members contributed mean C/N squared log-error shares `0.512/0.519`; all held-out members stayed in primary estimates.
+- [Compact summary](summaries/iter023/summary.md), [report](iterations/iter023.md), and external root `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/three_stage_surrogate/iter023_ppe2_four_site_full_chain_robustness` retain 20 reloadable artifact packages, paired C/N and depth evidence, exact per-repetition flux metrics/quantiles, sufficient statistics, diagnostics and PPE2 uncertainty handoff. The historical member-balanced C/N `ddof=0` estimator, ordered targets and MCMC-consumed CSV selectors passed independent recomputation; compact extraction required no hourly replay. Final validation report SHA-256 `aacc80c439cc93726e3093b23b2c15546f11d7420904843f5c1fa66343f4da5e` and published manifest SHA-256 `9beec32fd523262b4f80b4571542ac7bc81490e253a06b6f307d2eb59983d703` bind the products.
+- Preflight `24914353` failed on a bounded fixture interface and was corrected/reviewed as retry `24914512`; both pilots `24914603/24914604`, all 18 array elements `24926058_[2-19]`, aggregate `24935172` and validation `24935476` have terminal `COMPLETED 0:0` accounting. Seven submissions, one shared retry, zero cancellations, no active job. All 40 C/N spinup fits had nonfatal frozen 800-iteration warnings; no GPP/SR warnings. Observed mapped scratch peak `29,214,064,640` bytes, array MaxRSS `68110712K`; retained root 101,606,772 bytes, below 5 GiB target and 10 GiB cap. Independent read-only reviews and four-record closeout validation passed.
+- No all-development refit, fixed-test performance evaluation, stable release, MCMC run/integration, plan amendment, push or merge. The PPE2-specific MCMC loader/release/depth/observation bindings remain for a separately approved future task. One scoped local no-push commit closes Iter023. No next iteration or runtime is proposed or authorized.
+
+## iter024 - final four-site PPE2 refit, fixed-test evaluation and stable release
+
+- Status/work type `completed` / `release`; acceptance `pass`; decision `four_site_ppe2_final_surrogate_release_published`. Campaign plan SHA-256 `4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0`, alignment `aligned`, amendment `none`.
+- Immutable PPE2 r0001 snapshot and global 819-development/205-fixed-test split supported one all-development spinup → GPP → SR fit at ABBY/JERC/OSBS/SOAP `[720,61320)`, with complete antecedent forcing, 198,525,600 hourly training rows per flux stage and zero campaign validation members. Target-free fixed-test inference covered 49,692,000 hourly rows per flux stage. All stages used one numerical-library thread and the frozen Iter022 configuration, 25/43/44 features and physical `hard_zero_v1` gate. Reload and numerical replay passed; spinup C/N had nonfatal 800-iteration warnings.
+- Pooled fixed-test physical C/N R² `0.842420/0.801110`, log R² `0.806003/0.784584`; hourly/daily GPP R² `0.912167/0.870720`, SR `0.839952/0.847862`. Site/pooled training and fixed-test metrics, exact residual quantiles and gaps, paired 24-hour daily flux, low-stock/GPP-gate/negative-SR diagnostics, eight annotated heatmaps, parity and 200×200 joint contours are retained. Fixed test was descriptive without tuning or a performance threshold.
+- Complete validated Iter023 development-only uncertainty was copied unchanged: 36 primary products, manifest `9beec32fd523262b4f80b4571542ac7bc81490e253a06b6f307d2eb59983d703`, handoff `d21b5b73a25d8af788d895960900fdabdf8577a851bdc473606bd57917c86178`, validation `aacc80c439cc93726e3093b23b2c15546f11d7420904843f5c1fa66343f4da5e`. The separate supplemental depth diagnostic reverses only surrogate–depth cross-source signs; independent compact algebraic replay passed. No final depth operator or MCMC execution/integration.
+- The 76-payload stable release at `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_products/three_stage_abby_jerc_osbs_soap/release_0001` has manifest SHA `be9950efeb8644e2226df23be3c3fecb656880e40bafc3a11deac63628acc3ff`; candidate, validated and stable trees are byte-identical, catalog SHA `fb46b29747343fc96044edb384a0361656ea8ac2d1cb5000d9973d12211103d3` was written last, historical PPE1 unchanged. Independent bundle validation report `3023e36774d0a00d3e080644b402ffd1f2bfbf1368e203496292662db5a9263a` and publication report `810649a750f931ed2b3dab2c156023496a45f88616d90d2d60c0c73edfdcdc8d` passed.
+- All nine submitted jobs have terminal accounting; three diagnosed interface failures were independently re-reviewed and corrected within the approved retry contract, with no repeat of the valid fit. Three of 12 shared retries, nine of 18 submissions, zero cancellations, no active job. Successful retained evidence plus stable release is 192,525,485 bytes; failed evaluation evidence remains separately retained. Four-record closeout validation and one scoped local no-push commit close Iter024. No next iteration or runtime is proposed or authorized.

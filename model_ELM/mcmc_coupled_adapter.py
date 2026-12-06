@@ -23,6 +23,17 @@ EXPECTED_UNIT_SOURCE_HASHES = {
     "three_stage_sr.py": "b1db611c3fa3592623f7fdddf515b67331a42fb210001461a11bee511fb38710",
     "three_stage_inference.py": EXPECTED_ENGINE_SOURCE_SHA256,
 }
+# The selected Iter014 surrogate commit changes only the inference CLI entry
+# point and the spinup max_iter configuration validator. This exact source pair
+# is provisionally recognized for PPE1 regression; its scientific acceptance
+# requires the reviewed four-thread comparison to the pre-merge reference.
+PPE1_SELECTED_SOURCE_COMPATIBILITY_ID = "ppe1_selected_502c362_source_compatibility_v1"
+PPE1_SELECTED_COMPAT_UNIT_SOURCE_HASHES = {
+    **EXPECTED_UNIT_SOURCE_HASHES,
+    "three_stage_spinup.py": "f16b4699dde22310b0ad32d86d3ddad342c4021fc38fee53d451df60d2caf72c",
+    "three_stage_inference.py": "07807e195b9166227ba7f294b7a5062eff51c53050cdb20e0ab4a70f6c41a53d",
+}
+PPE1_HISTORICAL_SOURCE_COMPATIBILITY_ID = "ppe1_historical_source_v1"
 OUTPUT_UNITS = {"TOTSOMC": "gC/m^2", "TOTSOMN": "gN/m^2", "GPP": "gC/m^2/day", "SR": "gC/m^2/day"}
 CONSUMED_RELEASE_FILES = {
     "interface/feature_schema.json": (2495, "67f5b43acf7c08ff021d65ffd42e57a1b74b77f438071bdbc9af4f788c7612cb"),
@@ -43,6 +54,7 @@ class LoadedCoupledRelease:
     parameter_constraints: dict
     output_units: dict[str, str]
     unit_provenance: dict[str, str]
+    source_compatibility_id: str
     loading_seconds: dict[str, float]
 
 
@@ -50,6 +62,14 @@ def _json(path: Path) -> dict:
     if not path.is_file():
         raise ValueError(f"missing release dependency: {path}")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _classify_unit_source_hashes(observed: dict[str, str]) -> str:
+    if observed == EXPECTED_UNIT_SOURCE_HASHES:
+        return PPE1_HISTORICAL_SOURCE_COMPATIBILITY_ID
+    if observed == PPE1_SELECTED_COMPAT_UNIT_SOURCE_HASHES:
+        return PPE1_SELECTED_SOURCE_COMPATIBILITY_ID
+    raise ValueError("coupled inference/output-unit source identity mismatch")
 
 
 def load_ppe1_coupled_release(
@@ -60,6 +80,9 @@ def load_ppe1_coupled_release(
     release = Path(release_root).resolve()
     snapshot_path = Path(snapshot_root).resolve()
     source = Path(source_file).resolve()
+    imported_implementation = Path(__file__).resolve().with_name("three_stage_coupled_release.py")
+    if source != imported_implementation:
+        raise ValueError("coupled inference source is not the imported worktree implementation")
     validation_start = time.perf_counter()
     outer_manifest_path = release / "release_manifest.json"
     catalog_path = release.parent / "catalog.json"
@@ -69,11 +92,11 @@ def load_ppe1_coupled_release(
         raise ValueError("coupled catalog identity mismatch")
     if sha256_file(source) != EXPECTED_SOURCE_SHA256:
         raise ValueError("coupled inference source identity mismatch")
-    if sha256_file(source.parent / "three_stage_inference.py") != EXPECTED_ENGINE_SOURCE_SHA256:
-        raise ValueError("coupled inference engine source identity mismatch")
-    for name, digest in EXPECTED_UNIT_SOURCE_HASHES.items():
-        if sha256_file(source.parent / name) != digest:
-            raise ValueError(f"output-unit source identity mismatch: {name}")
+    observed_unit_sources = {
+        name: sha256_file(source.parent / name)
+        for name in EXPECTED_UNIT_SOURCE_HASHES
+    }
+    source_compatibility_id = _classify_unit_source_hashes(observed_unit_sources)
     unit_source = (source.parent / "three_stage_inference.py").read_text(encoding="utf-8")
     for literal in ('("TOTSOMC", result.totsomc, "gC/m^2")',
                     '("TOTSOMN", result.totsomn, "gN/m^2")',
@@ -134,7 +157,7 @@ def load_ppe1_coupled_release(
     engine_seconds = time.perf_counter() - engine_start
     return LoadedCoupledRelease(
         engine, outer_manifest, inference_contract, feature_schema, constraints, dict(OUTPUT_UNITS),
-        dict(EXPECTED_UNIT_SOURCE_HASHES),
+        observed_unit_sources, source_compatibility_id,
         {"identity_validation": validation_seconds, "snapshot": snapshot_seconds,
          "artifacts": artifact_seconds, "engine_construction": engine_seconds},
     )
