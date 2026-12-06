@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Configuration-driven, independently executable three-stage calibration initialization."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from model_ELM.mcmc_calibration_config import build_posterior, load_config
+from model_ELM.mcmc_calibration_initialization import (
+    estimate_flux_ar1, predict_inventory, score_inventory,
+    select_pool_and_populations, write_json_exclusive, write_npz_exclusive,
+)
+from model_ELM.mcmc_three_stage_artifacts import sha256_file
+from model_ELM.mcmc_three_stage_likelihood import FixedLikelihoodTarget
+from model_ELM.mcmc_three_stage_initialization import scrambled_sobol_prefix
+
+
+def initialize(config_path: Path, site: str,
+               resume_cache_manifest: Path | None = None) -> dict:
+    config = load_config(config_path)
+    posterior = build_posterior(config, site)
+    site_index = config["site_indices"][site]
+    seed = config["sobol_seed_base"] + site_index
+    if seed == config["original_ppe_sobol_seed"]:
+        raise ValueError("production Sobol seed duplicates the PPE design")
+    output = Path(config["runtime_root"]) / "initialization" / site
+    output.mkdir(parents=True, exist_ok=True)
+    cache_path = output / "sobol_predictions.npz"
+    score_path = output / "target_scores.npz"
+    route_path = output / "routing.json"
+    if resume_cache_manifest is None:
+        if any(path.exists() for path in (cache_path, route_path, score_path)):
+            raise FileExistsError("initialization cache already exists; explicit recovery manifest required")
+        cache = predict_inventory(posterior, count=config["sobol_count"], seed=seed)
+        write_npz_exclusive(cache_path, **cache)
+        diagnostics = {}
+        for variable in ("gpp", "sr"):
+            operator = getattr(posterior, f"{variable}_operator")
+            diagnostics[variable] = estimate_flux_ar1(
+                unit=cache["unit"], predictions=cache[variable],
+                observed=operator.observed, observation_sigma=operator.observation_sigma,
+                surrogate_rmse=operator.surrogate_rmse,
+                days=getattr(posterior, f"{variable}_calendar_days"),
+            )
+        rho_gpp = diagnostics["gpp"]["median_estimation_rho"] if diagnostics["gpp"]["qualified"] else None
+        rho_sr = diagnostics["sr"]["median_estimation_rho"] if diagnostics["sr"]["qualified"] else None
+        fallback = rho_gpp is None and rho_sr is None
+        first = FixedLikelihoodTarget("L0") if fallback else FixedLikelihoodTarget("L1", rho_gpp, rho_sr)
+        targets = (first, FixedLikelihoodTarget("W8"))
+        route = {"schema": "mcmc-calibration-target-route-v1", "site": site,
+                 "target_ids": [target.target_id for target in targets],
+                 "target_slots": {target.target_id: index for index, target in enumerate(targets)},
+                 "l0_fallback": fallback,
+                 "fallback_reason": {variable: diagnostics[variable]["reasons"]
+                                     for variable in ("gpp", "sr")} if fallback else None,
+                 "flux_diagnostics": diagnostics,
+                 "targets": [target.identity() for target in targets],
+                 "source_config_sha256": sha256_file(config_path),
+                 "sobol_prediction_sha256": sha256_file(cache_path)}
+        write_json_exclusive(route_path, route)
+        scores = score_inventory(posterior, cache, targets)
+        write_npz_exclusive(score_path, **scores)
+        new_evaluations = len(cache["physical"])
+    else:
+        recovery = json.loads(resume_cache_manifest.read_text(encoding="utf-8"))
+        if (recovery.get("schema") != "mcmc-calibration-cache-recovery-v1"
+                or recovery.get("site") != site or recovery.get("sobol_seed") != seed
+                or recovery.get("config_sha256") != sha256_file(config_path)):
+            raise ValueError("cached initialization recovery identity mismatch")
+        for name, path in (("sobol_predictions_sha256", cache_path),
+                           ("routing_sha256", route_path),
+                           ("target_scores_sha256", score_path)):
+            if sha256_file(path) != recovery[name]:
+                raise ValueError(f"cached initialization recovery {name} mismatch")
+        route = json.loads(route_path.read_text(encoding="utf-8"))
+        if (route["site"] != site or route["source_config_sha256"] != sha256_file(config_path)
+                or route["sobol_prediction_sha256"] != recovery["sobol_predictions_sha256"]):
+            raise ValueError("cached target route does not match recovery source")
+        with np.load(cache_path, allow_pickle=False) as stored:
+            cache = {name: np.asarray(stored[name]) for name in stored.files}
+        with np.load(score_path, allow_pickle=False) as stored:
+            scores = {name: np.asarray(stored[name]) for name in stored.files}
+        expected_unit = scrambled_sobol_prefix(dimension=18, count=config["sobol_count"], seed=seed)
+        if (cache["unit"].shape != (2048, 18)
+                or not np.array_equal(cache["unit"], expected_unit)
+                or not np.array_equal(cache["physical"], posterior.prior.inverse_unit(expected_unit))
+                or not np.all(posterior.prior.support_mask(cache["physical"]))
+                or cache["gpp"].shape != (2048, posterior.gpp_operator.count)
+                or cache["sr"].shape != (2048, posterior.sr_operator.count)
+                or cache["stocks_full"].shape != (2048, 2)):
+            raise ValueError("cached Sobol inventory is incompatible with PPE1/site operators")
+        if not all(np.all(np.isfinite(cache[name])) for name in ("gpp", "sr", "stocks_full")):
+            raise ValueError("cached scientific predictions are nonfinite")
+        if route["target_ids"] not in (["L1", "W8"], ["L0", "W8"]):
+            raise ValueError("cached target route has unsupported production targets")
+        targets = tuple(FixedLikelihoodTarget(row["target_id"], row["gpp_rho"], row["sr_rho"])
+                        for row in route["targets"])
+        if [target.identity() for target in targets] != route["targets"]:
+            raise ValueError("cached immutable target definitions differ")
+        if not all(value.shape == (2048,) and np.all(np.isfinite(value))
+                   for value in scores.values()):
+            raise ValueError("cached target scores have invalid shape or value")
+        new_evaluations = 0
+    population_seeds = [config["population_seed_base"] + 100 * site_index + p for p in range(6)]
+    selected = select_pool_and_populations(
+        unit=cache["unit"], physical=cache["physical"], scores=scores,
+        targets=tuple(target.target_id for target in targets),
+        population_seeds=population_seeds, geometry=posterior.sampling_geometry)
+    populations = []
+    for report in selected["populations"]:
+        population_id = report["population_id"]
+        indices = np.asarray(report["candidate_indices"], dtype=np.int64)
+        path = output / f"population_{population_id}.npz"
+        write_npz_exclusive(path, candidate_indices=indices,
+                            unit=cache["unit"][indices],
+                            physical=cache["physical"][indices],
+                            sampler=np.asarray(report["sampler"], dtype=np.float64))
+        populations.append({key: value for key, value in report.items()
+                            if key not in ("candidate_indices", "sampler")}
+                           | {"candidate_indices": indices.tolist(), "path": str(path),
+                              "sha256": sha256_file(path)})
+    for target in targets:
+        write_json_exclusive(output / f"target_{target.target_id}.json", {
+            "schema": "mcmc-calibration-immutable-target-v1", "site": site,
+            "likelihood_target": target.identity(),
+            "source_config_sha256": sha256_file(config_path),
+            "routing_sha256": sha256_file(output / "routing.json"),
+            "score_cache_sha256": sha256_file(score_path),
+        })
+    summary = {"schema": "mcmc-calibration-initialization-v1", "site": site,
+               "sobol_seed": seed, "sobol_count": len(cache["physical"]),
+               "sobol_prediction_sha256": sha256_file(cache_path),
+               "score_cache_sha256": sha256_file(score_path),
+               "routing_sha256": sha256_file(output / "routing.json"),
+               "target_ids": route["target_ids"],
+               "pool_indices": selected["pool"], "pool_size": len(selected["pool"]),
+               "shortlist_size": selected["shortlist_size"],
+               "populations": populations,
+               "surrogate_evaluations": len(cache["physical"]),
+               "surrogate_evaluations_this_attempt": new_evaluations,
+               "cache_recovery_manifest_sha256": (sha256_file(resume_cache_manifest)
+                                                  if resume_cache_manifest else None),
+               "source_provenance": posterior._provenance()}
+    write_json_exclusive(output / "initialization.json", summary)
+    return summary
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument("--site", required=True)
+    parser.add_argument("--resume-cache-manifest", type=Path)
+    args = parser.parse_args()
+    report = initialize(args.config, args.site, args.resume_cache_manifest)
+    print(f"CALIBRATION_INITIALIZATION_PASS site={args.site} pool={report['pool_size']}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

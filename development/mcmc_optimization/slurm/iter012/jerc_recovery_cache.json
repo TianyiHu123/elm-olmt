@@ -1,0 +1,12 @@
+{
+  "schema": "mcmc-calibration-cache-recovery-v1",
+  "site": "JERC",
+  "failed_job_id": "24969243",
+  "sobol_seed": 120001,
+  "config_sha256": "3e195168da119fddb2d9cc8b56b854ff6ddc186afab51b80dc898cb219a7d6b8",
+  "sobol_predictions_sha256": "1245a09c270ae9e31a843e14be416c6bad9a10640a7abba61d7af4b9f87a8e14",
+  "routing_sha256": "59ca64a1a0671b3819fa851a9955706f555e85eea6186c532a088838b46876fb",
+  "target_scores_sha256": "86ed369ef6a071f17890fafd4c99a7063a694b6af0e956c1b35e489d473ff7be",
+  "recovery_reason": "pool anchor filtering accidentally used only top-128 seed set rather than complete maximin-filled pool",
+  "reuse_policy": "validate exact cache and scores; construct populations; make zero new surrogate calls"
+}

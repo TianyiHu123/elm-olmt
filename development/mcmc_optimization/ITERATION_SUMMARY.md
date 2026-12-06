@@ -328,3 +328,50 @@
 - Non-MCMC calls `1,935/2,500`; twelve of fourteen submission slots, four of six shared retries, zero sampler leaf repeats. All 66 job/leaf/batch/extern accounting rows are terminal: two preserved original site application failures and all subsequent work accounted; SHA-256 `519a58d017f5adcab58c71da03c47e8ad16890b8ff43953dc89266abfccc3e93`. Output is below 8 GiB. Independent read-only result review `pass`, SHA-256 `c3591b34502f8c3e13b066eb677758870838b167c8308137775a63d1c25ac10c`.
 - Corrected static four-record validator source SHA-256 `7677d4d6d9ee7f5b1959ccf2bdf0074ff49bfde91f24731dc70224a9ed01a03c` passed `ITER011_FOUR_RECORD_VALIDATE_PASS`; validation record SHA-256 `73001e899f03b49879afa18407012de2c624ff44a63cfe9924338dc2187854ce`. Two validator-only field parsing attempts and the independently blocked first closeout record review (SHA-256 `28bd356cad1f2feee1d6f36312a91bf8e3539f6d5ff294756d2f8dcee9ee2a5b`) exposed a stale top-level status; it was corrected and the validator strengthened. Scientific/runtime artifacts remained frozen. Independent closeout-record re-review passed (review artifact SHA-256 `a64200d416fe5d52edc1f5cfdef4a9869485c830f1c5b092a9615529aef3d417`); the approved one scoped local no-push closeout commit remains.
 - The only next direction is the **planning-only Iter012 proposal**: 36 fresh M3 chains, 64 walkers, 2,048 steps, six populations/site and three retained targets/site, with scientific family processing and explicit convergence limitations. Proposed 4-CPU/20-GB, 36-hour ABBY and 18-hour JERC tasks require a separate kickoff; the slowest JERC short chain gives a conservative 19.9-hour production projection under a 1.3× allowance, so reassess JERC walltime before approval. No Iter012 submission, ELM simulation, retraining, prior change, historical modification, push or merge occurred.
+
+## iter012 - reusable calibration pipeline and ABBY/JERC production completed
+
+- Status `completed`; work type `implementation | benchmark | initialization | sampling | scientific assessment`;
+  acceptance `pass_with_scientific_limits`; decision
+  `reusable_pipeline_and_two_site_calibration_candidates_released`. Phase 0 prospective plan
+  correction was committed separately as `9f506e4`; plan SHA-256
+  `73b4771779f0fc8e5c74123aa25c4ff061770b3825f40f9017633e9daeae59f8`, aligned,
+  deviation none. Historical Iter011 records and plan identity remain unchanged.
+- The reusable configuration-driven PPE1 pipeline freezes coupled surrogate `release_0001`,
+  Iter007 observation `release_0002`, Iter015 uncertainty, 18-parameter prior, depth operator,
+  C/N CV 0.30 and daily GPP/SR window. Both fluxes/site qualified for fixed AR(1). Two 2,048-state
+  fresh Sobol inventories, 12 valid starting populations, four exact target/restart fixtures and
+  24 complete four-thread M3 production chains yielded 3,145,728 proposals. All chains moved 64
+  walkers; no production leaf was repeated.
+- Deduplicated common scientific candidates numbered 6,304 ABBY and 6,120 JERC. Balanced
+  winners `abby_c05703` and `jerc_c05803` have four-errors
+  `[0.445,1.732,0.334,0.105]` and `[0.570,0.627,0.067,0.038]`; site Pareto sizes are 426/182.
+  Fresh pre-calibration Sobol comparisons, descriptive K=2–6 outlier inventories, six cross-site
+  transfers, full parameter/stoichiometric diagnostics and all eleven PNG/SVG figure groups are
+  published. No discrete parameter-family partition passed the frozen criteria; singleton
+  selected-IQR restriction is uninterpretable as identifiability. ABBY SR remains weak in absolute
+  standardized terms. The corrected F11 centers scores within each target.
+- Four threads were explicitly user approved after a documented flux-prediction tolerance
+  revision; the paired eight-step M3 median gains over one thread were 13.6% ABBY and 22.8% JERC.
+  Non-MCMC calls total 18,446/26,000, fixture proposals 16,384/20,480. Fifteen of 17 submission
+  slots and four of six shared retries were used; all 111 accounting rows terminal, with three
+  classified failed submissions and no active job. Combined accounting SHA-256
+  `28938efcd8608108861aa3d068e77e64e86d77d92ff65cec905ad40d4c691b03`;
+  new-root apparent size 17,574,776,869 bytes under 64 GiB.
+- The first completed synthesis was scientifically blocked because F11 displayed absolute L1/W8
+  target scores on one axis. Its 73-file output, gate and figure source were archived unchanged;
+  one independently reviewed F11-only technical retry produced the corrected full-output gate
+  SHA-256 `f588784207defaf7e8c207caef8b8015c89d22b16e1a8a5de0e0b60b787435b9`, with zero
+  extra scientific evaluations/proposals. Independent final result review `pass_with_limits`,
+  SHA-256 `deb99efc334223d48aa9690af017703a16e6140a5344307c04ee74c59afa2d23`.
+- Evidence: [versioned summary](summaries/iter012/summary.md) and [external scientific summary](/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter012_reusable_pipeline_production/summary.md),
+  SHA-256 `db99f07772facb1e42baf3be9d1190e4fdd98b69a27b613ef7d77515e5af1718`.
+  The four-record validator passed `ITER012_FOUR_RECORD_VALIDATE_PASS`, source SHA-256
+  `0db4854a7319c872a7c347e13b6f8c22ff1ab69a2d6fc6f50d8ec182645b8448`,
+  validation record SHA-256 `b6aa711c5df974d2d395d9a2c794b5e44fd1dca0a2078cf01a6f3e9e4f03e292`.
+  Independent closeout-record review passed after correcting stale live and ledger fields,
+  record SHA-256 `d5518b81299eb00469431bda01ba1e386c324e69bd91f5889a9a791a70528a3f`.
+  Results are explored calibration candidates only: no converged posterior, certified global
+  MAP, posterior family probabilities or calibrated credible intervals. PPE2 requires its own
+  validated site-specific scientific bindings. Terminal declaration: no automatic next
+  iteration, production extension, PPE2 integration, ELM verification, merge or push.
