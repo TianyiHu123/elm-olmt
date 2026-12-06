@@ -13,6 +13,7 @@ from model_ELM.mcmc_calibration_figures import plot_cross_site
 from model_ELM.mcmc_calibration_initialization import write_json_exclusive
 from model_ELM.mcmc_calibration_science import common_metrics, predict_unique
 from model_ELM.mcmc_calibration_synthesis import write_site_supplements
+from model_ELM.mcmc_calibration_derived import outcome_summary
 from model_ELM.mcmc_three_stage_artifacts import sha256_file
 
 
@@ -46,11 +47,26 @@ def _transfer_sources(product: dict, maximum: int = 3) -> list[dict]:
     return chosen
 
 
+def supported_pairs(sites: list[str], requested: list[list[str]] | None) -> set[tuple[str, str]]:
+    """Declare which configured site pairs have supported transfer evaluation."""
+    if requested is None:
+        return {(source, receiving) for source in sites for receiving in sites
+                if source != receiving}
+    if not isinstance(requested, list) or any(
+            not isinstance(pair, list) or len(pair) != 2 or pair[0] not in sites
+            or pair[1] not in sites or pair[0] == pair[1] for pair in requested):
+        raise ValueError("invalid cross-site evaluation pair configuration")
+    allowed = {tuple(pair) for pair in requested}
+    if len(allowed) != len(requested):
+        raise ValueError("duplicate cross-site evaluation pair")
+    return allowed
+
+
 def synthesize(config_path: Path) -> dict:
     config = load_config(config_path)
     sites = config["sites"]
-    if len(sites) != 2:
-        raise ValueError("approved cross-site synthesis requires exactly two sites")
+    if not sites or len(set(sites)) != len(sites):
+        raise ValueError("synthesis requires distinct configured sites")
     root = Path(config["runtime_root"])
     products = {}
     for site in sites:
@@ -73,10 +89,14 @@ def synthesize(config_path: Path) -> dict:
     for site in sites:
         supplements[site] = write_site_supplements(
             root, site, build_posterior(config, site), products[site]["candidate_inventory"])
+    allowed_pairs = supported_pairs(sites, config.get("cross_site_evaluation_pairs"))
+    skipped_pairs = [{"source_site": source, "receiving_site": receiving,
+                      "reason": "cross_site_evaluation_not_declared_supported"}
+                     for source in sites for receiving in sites
+                     if source != receiving and (source, receiving) not in allowed_pairs]
     transfers = []
     selected_vectors = {}
     for source in sites:
-        receiving = next(site for site in sites if site != source)
         sources = _transfer_sources(products[source])
         selected_vectors[source] = [{"candidate_id": row["candidate_id"],
                                      "parameter_names": products[source]["ranges"]["parameter_names"],
@@ -86,24 +106,25 @@ def synthesize(config_path: Path) -> dict:
                                     for row in sources]
         if len(sources) > 3:
             raise RuntimeError("cross-site source selection exceeds three candidates/site")
-        posterior = build_posterior(config, receiving)
-        predicted = predict_unique(posterior, sources)
-        errors = common_metrics(posterior, predicted)
-        for index, row in enumerate(sources):
-            transfers.append({"source_site": source, "receiving_site": receiving,
-                              "source_candidate_id": row["candidate_id"],
-                              "source_family": row["family"],
-                              "physical": row["physical"],
-                              "errors": errors["errors"][index].tolist(),
-                              "predicted_stocks_depth": predicted["stocks_depth"][index].tolist(),
-                              "joint_cn_mahalanobis_q": float(errors["joint_cn_mahalanobis_q"][index]),
-                              "local_reference_errors": products[receiving]["local_reference_errors"]})
-    if len(transfers) > 6:
+        for receiving in (site for site in sites if (source, site) in allowed_pairs):
+            posterior = build_posterior(config, receiving)
+            predicted = predict_unique(posterior, sources)
+            errors = common_metrics(posterior, predicted)
+            for index, row in enumerate(sources):
+                transfers.append({"source_site": source, "receiving_site": receiving,
+                                  "source_candidate_id": row["candidate_id"],
+                                  "source_family": row["family"],
+                                  "physical": row["physical"],
+                                  "errors": errors["errors"][index].tolist(),
+                                  "predicted_stocks_depth": predicted["stocks_depth"][index].tolist(),
+                                  "joint_cn_mahalanobis_q": float(errors["joint_cn_mahalanobis_q"][index]),
+                                  "local_reference_errors": products[receiving]["local_reference_errors"]})
+    if len(transfers) > 3 * len(allowed_pairs):
         raise RuntimeError("cross-site evaluation cap exceeded")
     write_json_exclusive(root / "cross_site" / "transferability.json", {
         "schema": "mcmc-calibration-cross-site-v1", "evaluations": len(transfers),
-        "sources": selected_vectors, "results": transfers,
-        "interpretation": "two_site_transfer_only_no_universal_climate_inference"})
+        "sources": selected_vectors, "results": transfers, "skipped_pairs": skipped_pairs,
+        "interpretation": "available_site_pair_transfer_only_no_universal_climate_inference"})
     write_json_exclusive(root / "products" / "selected_parameter_vectors.json", {
         "schema": "mcmc-calibration-selected-vectors-v1", "sites": selected_vectors,
         "usage": "ready_for_later_ELM_parameter_file_generation_not_generated_here"})
@@ -129,7 +150,7 @@ def synthesize(config_path: Path) -> dict:
         + [str(root / "cross_site" / "transferability.json")]
         + [str(root / "cross_site" / "site_supplements" / site) for site in sites]})
     summary_lines = [
-        "# Iter012 — reusable calibration pipeline and two-site production",
+        "# Reusable calibration synthesis for configured sites",
         "",
         "These are technically explored **calibration candidates**. They are not converged posterior draws, certified global MAP estimates, posterior family probabilities or calibrated credible intervals.",
         "",
@@ -142,6 +163,9 @@ def synthesize(config_path: Path) -> dict:
         product = products[site]
         report = product["report"]
         route = product["route"]
+        outcome = outcome_summary(site=site, families=product["families"],
+                                  selection=product["selection"], route=route,
+                                  transfer=transfers)
         ar = route["flux_diagnostics"]
         rhos = ", ".join(f"{name.upper()}={ar[name]['median_estimation_rho']:.3f}"
                           if ar[name]["qualified"] else f"{name.upper()}=independent"
@@ -165,8 +189,9 @@ def synthesize(config_path: Path) -> dict:
         summary_lines.append(
             f"| {site} selected-state equifinality | parameter RMS >=0.10, flux RMS <=0.5 sigma, joint C/N <=1 | "
             f"{full} full and {partial} partial selected pairs of {len(equivalent)} | "
-            + ("Not assessable: no eligible families and only one selected representative. |"
-               if not equivalent else "Pair evidence does not establish family-wide equivalence. |"))
+            + ("Not assessable from a singleton selected representative. |"
+               if outcome["selected_representative_count"] < 2 else
+               "Pair evidence does not establish family-wide equivalence. |"))
         stoich = product["stoichiometry"]
         summary_lines.append(
             f"| {site} C/N stoichiometry | observed versus predicted C:N; common and conditional contrast Q | "
@@ -185,7 +210,7 @@ def synthesize(config_path: Path) -> dict:
             f"selected {threads['threads']} thread(s); medians {threads['median_end_to_end_seconds']} seconds | "
             "Site-specific measured setting frozen in run identity. |")
     summary_lines += [
-        f"| Cross-site transfer | up to three balanced vectors/source site; receiving-site four errors | {len(transfers)} evaluations | Two-site descriptive transfer only. |",
+        f"| Cross-site transfer | up to three balanced vectors/source site and each other configured receiving site | {len(transfers)} evaluations | Available-pair descriptive transfer only. |",
         "",
         "## Site evidence and scientific interpretation",
         "",
@@ -203,6 +228,9 @@ def synthesize(config_path: Path) -> dict:
         comparison = supplements[site]["comparison"]
         outliers = supplements[site]["outliers"]
         ranges = product["ranges"]
+        outcome = outcome_summary(site=site, families=product["families"],
+                                  selection=product["selection"], route=product["route"],
+                                  transfer=transfers)
         sr_error = float(metric["errors"][selected_index, 1])
         lines = [f"### {site}", "",
                  f"The fresh 2,048-state pre-calibration Sobol reference has median four-errors "
@@ -244,14 +272,16 @@ def synthesize(config_path: Path) -> dict:
                 f"warnings {diag['warnings'] or 'none'}. Assessment is diagnostic, not "
                 "independent full-record validation.")
         lines += ["",
-                  f"No K=2–6 family passed all frozen gates; "
+                  f"{outcome['eligible_family_count']} K=2–6 families passed the frozen gates; "
                   f"{sum(row['k'] == 6 for row in outliers['groups'])} small K=6 linkage "
                   "groups are annotated in F04. All small K=2–6 groups are inventoried by "
                   f"ID and parameter vector in `cross_site/site_supplements/{site}/descriptive_outliers.json`. "
                   "These are descriptive outliers, not posterior modes. "
-                  f"Only {ranges['counts']['selected']} site-wide representative was selected, "
-                  "so the selected-IQR restriction value of 1.0 for all 18 parameters is "
-                  "degenerate and uninterpretable as a constraint. The separate "
+                  f"{outcome['selected_representative_count']} distinct representatives were selected; "
+                  + ("the selected-IQR restriction is degenerate for this singleton. "
+                     if not outcome["selected_range_interpretable"] else
+                     "their selected-IQR range is descriptive, not an identifiability result. ")
+                  + "The separate "
                   f"best-20%-balance range contains {ranges['counts']['best_20_percent']} "
                   "candidates and supports descriptive range comparisons only.", ""]
         pairs = product["compensation"]["pairs"]
@@ -279,13 +309,16 @@ def synthesize(config_path: Path) -> dict:
                   "efficiency, not a guaranteed production speedup.", ""]
         summary_lines.extend(lines)
     summary_lines += ["## Cross-site transfer", ""]
+    for row in skipped_pairs:
+        summary_lines.append(f"- {row['source_site']} → {row['receiving_site']}: "
+                             "evaluation unavailable under the declared pair support.")
     for row in transfers:
         summary_lines.append(
             f"- {row['source_site']} {row['source_candidate_id']} → {row['receiving_site']}: "
             f"receiving GPP/SR/C/N errors {np.round(row['errors'], 3).tolist()}; "
             f"local winner reference {np.round(row['local_reference_errors'], 3).tolist()}; "
             f"joint C/N Q {row['joint_cn_mahalanobis_q']:.3f}.")
-    summary_lines += ["", "These at most six evaluations test transfer of selected parameter "
+    summary_lines += ["", "These available evaluations test transfer of selected parameter "
                       "vectors only; they do not establish universal parameter–climate relations.", "",
         "## Definitions and interpretation",
         "",
@@ -307,11 +340,11 @@ def synthesize(config_path: Path) -> dict:
         "",
         "## Supported, rejected and unresolved conclusions",
         "",
-        "Supported: both sites have technically valid L1/W8 candidate runs, reproducible four-error Pareto selection, fixed qualified AR(1) flux groups, and measured four-thread fixture gains. The fresh Sobol and explored error distributions quantify candidate improvement without treating the explored set as a probability sample.",
+        "Supported: the configured sites have technically valid recorded candidate runs and reproducible four-error Pareto selection where their site gates pass. Fresh Sobol and explored error distributions quantify candidate improvement without treating the explored set as a probability sample.",
         "",
-        "Rejected by the frozen family criteria: a discrete K=2–6 parameter-family partition at either site. Small linkage groups remain documented as descriptive outliers. A singleton selected-IQR restriction cannot establish parameter identifiability.",
+        "Family qualification is reported separately for each site under the frozen criteria. Small linkage groups remain descriptive outliers. A singleton selected-IQR restriction cannot establish parameter identifiability.",
         "",
-        "Unresolved: mathematical convergence, family-wide equifinality, universal parameter transfer, causal parameter compensation and calibrated uncertainty. Selected-pair equivalence is not assessable when only one representative exists. ABBY SR absolute fit is weak despite relative balance.",
+        "Unresolved unless separately established: mathematical convergence, family-wide equifinality, universal parameter transfer, causal parameter compensation and calibrated uncertainty. Selected-pair equivalence requires at least two representatives; site-specific absolute fit must be judged from its reported errors.",
         "",
     ]
     summary_path = root / "summary.md"

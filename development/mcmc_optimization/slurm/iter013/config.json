@@ -1,0 +1,23 @@
+{
+  "schema": "mcmc-optimization-iter013-v1",
+  "repository_root": "/xdisk/chopinsong/tianyihu/elm-olmt-mcmc",
+  "repository_commit": "bfd0afa06dc22757a41cd5299a6fae4ed86547c5",
+  "plan_sha256": "73b4771779f0fc8e5c74123aa25c4ff061770b3825f40f9017633e9daeae59f8",
+  "historical_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter012_reusable_pipeline_production",
+  "output_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter013_ppe1_finalization_ppe2_readiness",
+  "sites": ["ABBY", "JERC"],
+  "prior_id": "ppe1",
+  "coordinate_system_id": "ppe1_prior_unit_logit_boundary_v2",
+  "surrogate_release_id": "release_0001",
+  "observation_release_id": "release_0002",
+  "new_surrogate_evaluation_cap": 0,
+  "new_proposal_cap": 0,
+  "storage_cap_bytes": 4294967296,
+  "planned_submissions": 7,
+  "shared_additional_submissions": 3,
+  "total_submission_cap": 10,
+  "account": "chopinsong",
+  "partition": "standard",
+  "qos": "qual_qos_chopinsong",
+  "monitor_interval_seconds": 300
+}

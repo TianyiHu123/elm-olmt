@@ -24,6 +24,42 @@ def _save(fig: Any, path: Path) -> None:
     plt.close(fig)
 
 
+def contiguous_slices(days: np.ndarray) -> list[slice]:
+    """Return maximal runs of adjacent eligible calendar days."""
+    values = np.asarray(days, dtype=np.int64)
+    if values.ndim != 1 or (values.size and np.any(np.diff(values) <= 0)):
+        raise ValueError("eligible calendar days must be strictly increasing")
+    if not values.size:
+        return []
+    starts = np.r_[0, np.flatnonzero(np.diff(values) != 1) + 1]
+    ends = np.r_[starts[1:], values.size]
+    return [slice(int(a), int(b)) for a, b in zip(starts, ends)]
+
+
+def plot_gap_safe_flux(axis: Any, *, days: np.ndarray, observed: np.ndarray,
+                       sigma: np.ndarray, quantiles: np.ndarray,
+                       candidates: list[dict[str, Any]], shown: list[int],
+                       predictions: np.ndarray, winner: int) -> None:
+    """Render each candidate with one color across all eligible calendar runs."""
+    palette = plt.get_cmap("tab10")
+    for segment_number, segment in enumerate(contiguous_slices(days)):
+        first = segment_number == 0
+        axis.fill_between(days[segment], quantiles[0][segment], quantiles[2][segment],
+                          color="silver", alpha=.55,
+                          label="PPE1 819 development members, 5–95%" if first else None)
+        axis.fill_between(days[segment], observed[segment]-sigma[segment],
+                          observed[segment]+sigma[segment], color="black", alpha=.12,
+                          label="observation ±1 sigma" if first else None)
+        axis.plot(days[segment], observed[segment], color="black", lw=.8, alpha=.7,
+                  label="eligible NEON observation" if first else None)
+        for color_index, index in enumerate(shown):
+            candidate_id = candidates[index]["candidate_id"]
+            axis.plot(days[segment], predictions[index, segment], lw=.8,
+                      color=palette(color_index % 10), gid=f"candidate:{candidate_id}",
+                      label=(f"{candidate_id} "
+                             f"({'balanced' if index == winner else 'medoid'})") if first else None)
+
+
 def _family_colors(families: dict[str, Any], count: int) -> tuple[np.ndarray, list[str]]:
     values = families["assignment"]
     palette = plt.get_cmap("tab10")
@@ -90,12 +126,14 @@ def plot_site(*, site: str, output: Path, posterior: Any,
         operator = getattr(posterior, f"{variable}_operator")
         days = getattr(posterior, f"{variable}_calendar_days")
         quantiles = envelope["quantiles"][variable]
-        axis.fill_between(days, quantiles[0], quantiles[2], color="silver", alpha=.55,
-                          label="PPE1 819 development members, 5–95%")
-        axis.plot(days, operator.observed, color="black", lw=.8, alpha=.7, label="NEON observation")
-        for index in shown:
-            axis.plot(days, predictions[variable][index], lw=.8,
-                      label=f"{candidates[index]['candidate_id']} ({'balanced' if index == winner else 'medoid'})")
+        if len(days) != operator.count or predictions[variable].shape[1] != operator.count:
+            raise ValueError("F02 date, observation and prediction eligibility mismatch")
+        sigma = np.asarray(operator.observation_sigma, dtype=float)
+        if sigma.shape != (operator.count,):
+            raise ValueError("F02 observation uncertainty shape mismatch")
+        plot_gap_safe_flux(axis, days=np.asarray(days), observed=operator.observed,
+                           sigma=sigma, quantiles=quantiles, candidates=candidates,
+                           shown=shown, predictions=predictions[variable], winner=winner)
         axis.set(ylabel=f"{variable.upper()} ({unit})",
                  xlabel="No-leap calendar day since 2018-01-01")
         axis.legend(fontsize=7, ncol=2)
@@ -103,13 +141,14 @@ def plot_site(*, site: str, output: Path, posterior: Any,
     stock = predictions["stocks_depth"]
     x = np.arange(2)
     axes[2].bar(x-.25, soil.observed_stocks, .2, color="black", label="observed")
+    palette = plt.get_cmap("tab10")
     for number, index in enumerate(shown):
         axes[2].bar(x-.05+number*.17, stock[index], .16,
-                    label=candidates[index]["candidate_id"])
+                    color=palette(number % 10), label=candidates[index]["candidate_id"])
     axes[2].set(xticks=x, xticklabels=["C (gC m$^{-2}$)", "N (gN m$^{-2}$)"],
                 ylabel="Depth-adjusted stock", yscale="log")
     axes[2].legend(fontsize=7, ncol=3)
-    fig.suptitle(f"F02 {site}: actual predictions on eligible dates", fontsize=13)
+    fig.suptitle(f"F02 {site}: observation-aligned predictions; lines break at missing days", fontsize=13)
     _save(fig, output / f"F02_{site}_predictions")
     # F03: four-error trade-offs and Pareto.
     err = metrics["errors"]
@@ -227,11 +266,17 @@ def plot_site(*, site: str, output: Path, posterior: Any,
         diagnostic = route["flux_diagnostics"][variable]
         early = [row["lag1"] for row in diagnostic["state_estimates"]]
         late = [row["lag1"] for row in diagnostic["assessment"]]
+        assessment_label = ("assessment detrended with frozen estimation harmonic"
+                            if diagnostic.get("diagnostic_processing") == "same_estimation_harmonic_v1"
+                            else "assessment raw (historical)")
         for position, values, label in ((0, early, "estimation detrended"),
-                                        (1, late, "assessment raw")):
+                                        (1, late, assessment_label)):
             valid = [value for value in values if value is not None]
             axis.scatter(np.full(len(valid), position), valid, alpha=.6, label=label)
         axis.axhline(.20, color="red", linestyle="--", label="qualification threshold")
+        if diagnostic.get("qualified") and diagnostic.get("median_estimation_rho") is not None:
+            axis.axhline(diagnostic["median_estimation_rho"], color="#156082", linestyle=":",
+                         label="frozen likelihood rho")
         axis.set(xticks=[0, 1], xticklabels=["first 2/3", "last 1/3"],
                  ylabel="Actual adjacent-day Pearson lag-one", title=variable.upper())
         axis.legend(fontsize=7)
@@ -273,10 +318,16 @@ def plot_cross_site(*, output: Path, sites: list[str],
     fig.suptitle("F06: Sobol, explored, best-20%-balance ranges and selected vectors")
     _save(fig, output / "F06_parameter_ranges")
     # F07: cross-site receiving errors beside local balance reference.
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), constrained_layout=True)
+    fig, axes = plt.subplots(1, len(sites), figsize=(6*len(sites), 4.5), constrained_layout=True)
+    axes = np.atleast_1d(axes)
     for axis, receiving in zip(axes, sites):
         rows = [row for row in transfer if row["receiving_site"] == receiving]
         local = site_products[receiving]["local_reference_errors"]
+        if not rows:
+            axis.text(.5, .5, "No supported cross-site evaluation", ha="center", va="center",
+                      transform=axis.transAxes)
+            axis.set_axis_off()
+            continue
         labels = ["local balance"] + [row["source_candidate_id"] for row in rows]
         matrix = np.asarray([local] + [row["errors"] for row in rows], dtype=float)
         image = axis.imshow(matrix, aspect="auto", cmap="viridis")
@@ -284,7 +335,7 @@ def plot_cross_site(*, output: Path, sites: list[str],
                  yticks=range(len(labels)), yticklabels=labels,
                  title=f"Receiving site {receiving}")
         fig.colorbar(image, ax=axis, label="Common standardized error")
-    fig.suptitle("F07: cross-site transfer versus local fit (six evaluations maximum)")
+    fig.suptitle("F07: available cross-site transfer versus local fit")
     _save(fig, output / "F07_transferability")
     # F11: chain movement, terminal cross-population spread and measured threading.
     fig, axes = plt.subplots(3, len(sites), figsize=(6*len(sites), 11), constrained_layout=True)
@@ -293,10 +344,11 @@ def plot_cross_site(*, output: Path, sites: list[str],
     for column, site in enumerate(sites):
         runs = site_products[site]["runs"]
         labels = [f"{row['target_id']}/p{row['population_id']}" for row in runs]
+        walkers = max((row.get("walkers", 64) for row in runs), default=64)
         axes[0, column].bar(range(len(runs)), [row["moved_walkers"] for row in runs],
                             label="moved walkers")
         axes[0, column].set(xticks=range(len(runs)), xticklabels=labels,
-                            ylim=(0, 64), ylabel="Moved of 64 walkers", title=f"{site} chain health")
+                            ylim=(0, walkers), ylabel=f"Moved of {walkers} walkers", title=f"{site} chain health")
         axes[0, column].tick_params(axis="x", rotation=70)
         agreement = site_products[site]["cross_population_agreement"]
         for row in agreement:

@@ -1,0 +1,24 @@
+{
+  "schema": "mcmc-parameter-export-v1",
+  "parameter_file": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe_vertc/params/NEON_ppe_vertc_parmfile",
+  "parameter_file_sha256": "5dac81e5a00088e9d8e94b88f4805bc16076a51f1895cf2e5f78a6382e243718",
+  "output_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter013_ppe1_finalization_ppe2_readiness/staging/parameter_exports",
+  "sites": {
+    "ABBY": {
+      "candidate_inventory": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter012_reusable_pipeline_production/products/ABBY/candidate_inventory.json",
+      "candidate_inventory_sha256": "0c403275b62151ffe7fc74c7b2f004c9965f7c5c3a6274c559b1c2a7eaf6dd5b",
+      "candidate_ids": ["abby_c05703", "abby_c06212", "abby_c06288"],
+      "control_file": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/params/ABBY/clm_params_c211124.nc",
+      "control_file_sha256": "3876806bdaf2c432dde41db748b139b962068f6c1b0a1c86324c60eaf91042e9",
+      "selection_rationale": "user_selected_order; first row site-wide balanced winner; no reselection"
+    },
+    "JERC": {
+      "candidate_inventory": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter012_reusable_pipeline_production/products/JERC/candidate_inventory.json",
+      "candidate_inventory_sha256": "997cde3edeb7ce2165e798e4dfd902ea1ae66e3523df542c24ec89101318e2dc",
+      "candidate_ids": ["jerc_c05803", "jerc_c04159", "jerc_c03912"],
+      "control_file": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/params/JERC/clm_params_c211124.nc",
+      "control_file_sha256": "3876806bdaf2c432dde41db748b139b962068f6c1b0a1c86324c60eaf91042e9",
+      "selection_rationale": "user_selected_order; first row site-wide balanced winner; no reselection"
+    }
+  }
+}

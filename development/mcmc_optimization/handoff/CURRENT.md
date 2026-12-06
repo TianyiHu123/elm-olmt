@@ -32,8 +32,9 @@
 ## Live State
 
 - Current status: `closed`.
-- Current phase: `closed`.
-- Active iteration: none. Active Slurm job: none. Last completed iteration: `iter012`.
+- Current phase: `closed` (Iter013 scientific products, export and report validated; closeout commit is the final authorized lifecycle action).
+- Active iteration: none. Active Slurm job: none. Last completed iteration: `iter013`.
+- Iter013 decision `ppe1_products_finalized_parameter_exports_validated_and_ppe2_integration_plan_ready`; acceptance `pass_with_scientific_limits`; plan SHA-256 `73b4771779f0fc8e5c74123aa25c4ff061770b3825f40f9017633e9daeae59f8`, aligned, deviation none. The [authoritative report](../iterations/iter013.md), [compact summary](../summaries/iter013/summary.md) and [PPE2 integration report](../summaries/iter013/PPE2_INTEGRATION_READINESS.md) record the result. External root `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter013_ppe1_finalization_ppe2_readiness` has published corrected PPE1 F01–F11 products, ABBY/JERC parameter exports and the primary integration report. Final integrity SHA-256 `677f93a4cda775c678990c4fecd21c8ed089eede9c71475b40e0fce3e6ea850c` passed. All nine submissions are terminal `COMPLETED 0:0`, 33 accounting rows SHA-256 `2d776eee00073a48693029c1c4eb737d7fb84270ec218c128d2c64a1ff4a02ed`; submissions 9/10, shared retries 2/3, root at the final-integrity checkpoint 698,355,273 bytes under 4 GiB. Independent staged science/export/report review and static `ITER013_FOUR_RECORD_VALIDATE_PASS jobs=9 rows=33 figures=30 exports=2` passed. Four-site source audit found zero SOAP QC-accepted finite nighttime GPP, blocking unchanged release_0003 production. **Terminal declaration:** no push, merge, Iter014 initialization, release_0003 publication, ELM run or PPE2 calibration is authorized. Only the approved scoped local no-push Iter013 closeout commit remains after independent closeout-record review.
 - Iter012 decision `reusable_pipeline_and_two_site_calibration_candidates_released`; acceptance
   `pass_with_scientific_limits`; plan SHA-256
   `73b4771779f0fc8e5c74123aa25c4ff061770b3825f40f9017633e9daeae59f8`,
@@ -83,17 +84,11 @@
   additional correction retry budgets used 2/10. F source and submitted
   package hashes were independently reviewed; static four-record reconciliation
   passed with preserved output SHA-256 `e696e6a7e0d8878b9b0b1d4266b0f5e3c2d9e2d823e4ae742ec3ed4ac0a22137`.
-- Last updated: `2026-12-05T19:02:49-07:00` for Iter012 scientific, accounting and four-record
-  closeout reconciliation. All five Iter005 and all 16 Iter004 submissions remain terminal and reconciled.
+- Last updated: `2026-12-06` for Iter013 final closeout. All five Iter005 and all 16 Iter004 submissions remain terminal and reconciled.
 - Selected profile: `development/hpc/puma_mcmc_worktree.md`, inheriting
   `development/hpc/puma.md`.
-- Last closed decision: `reusable_pipeline_and_two_site_calibration_candidates_released`.
-- Authority: the user approved the complete Iter012 contract recorded in `iterations/iter012.md`
-  on 2026-12-05, after the separate plan amendment commit
-  `9f506e49d197315c1ca5ff25e8f7fc45b161c80b`. It authorizes bounded preparation,
-  independent review, compute-node preflight, exact job submissions and monitoring, stated retries
-  and cancellations, terminal accounting, scientific assessment and one local no-push closeout
-  commit. No source substitution, cap increase, PPE2 integration, ELM run, push or merge is authorized.
+- Last closed decision: `ppe1_products_finalized_parameter_exports_validated_and_ppe2_integration_plan_ready` (Iter013).
+- Current authority: Iter013 runtime and publication authority has ended; the one scoped local no-push closeout commit remains after independent record review. PPE2 integration, observation release_0003 generation, ELM runs, branch merge, push and later calibration require separate authorization.
 
 ## Iter011 Closeout
 
