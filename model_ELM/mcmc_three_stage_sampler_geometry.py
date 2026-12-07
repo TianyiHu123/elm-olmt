@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .mcmc_prior import LOG_PARAMETERS, PPE1, Prior18
+from .mcmc_prior import LOG_PARAMETERS, PPE1, PPE2, Prior18
 
 
 COORDINATE_SYSTEM_ID = "ppe1_prior_unit_logit_v1"
@@ -172,6 +172,10 @@ class PriorUnitLogitBoundaryGeometry:
     @property
     def coordinate_system_id(self) -> str:
         return BOUNDARY_COORDINATE_SYSTEM_ID
+
+    @property
+    def supports_boundary_events(self) -> bool:
+        return True
 
     def sampler_to_unit(self, sampler: np.ndarray) -> np.ndarray:
         z, scalar = _matrix(sampler, name="sampler coordinates")
@@ -337,3 +341,27 @@ class PriorUnitLogitBoundaryGeometry:
 
     def physical_to_sampler(self, physical: np.ndarray) -> np.ndarray:
         return PriorUnitLogitGeometry(self.prior).physical_to_sampler(physical)
+
+
+def load_sampling_geometry(
+    prior: Prior18, coordinate_system_id: str, *, numerical_policy_sha256: str | None = None,
+):
+    """Resolve only registered, prior-compatible coordinate algorithms."""
+    if coordinate_system_id == BOUNDARY_COORDINATE_SYSTEM_ID:
+        if numerical_policy_sha256 not in (None, NUMERICAL_POLICY_SHA256):
+            raise ValueError("PPE1 coordinate numerical-policy identity mismatch")
+        return PriorUnitLogitBoundaryGeometry(prior)
+    if coordinate_system_id == COORDINATE_SYSTEM_ID:
+        if numerical_policy_sha256 is not None:
+            raise ValueError("PPE1 non-boundary coordinate has no numerical-policy file")
+        return PriorUnitLogitGeometry(prior)
+    if coordinate_system_id == "ppe2_prior_unit_logit_boundary_v1":
+        if prior.prior_id != PPE2 or numerical_policy_sha256 is None:
+            raise ValueError("PPE2 coordinate requires PPE2 prior and locked numerical policy")
+        from .mcmc_ppe2_sampler_geometry import PPE2PriorUnitLogitBoundaryGeometry
+        return PPE2PriorUnitLogitBoundaryGeometry(prior, numerical_policy_sha256)
+    if coordinate_system_id == "legacy_three_stage_v1" and prior.prior_id == PPE1:
+        if numerical_policy_sha256 is not None:
+            raise ValueError("legacy coordinate has no numerical-policy file")
+        return prior.coordinate_transform
+    raise ValueError(f"unsupported prior/coordinate combination: {prior.prior_id}/{coordinate_system_id}")

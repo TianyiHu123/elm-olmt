@@ -19,7 +19,9 @@ from .mcmc_three_stage_artifacts import (
     write_json_exclusive,
 )
 from .mcmc_three_stage_posterior import SamplingPosteriorResult, ThreeStagePosterior
-from .mcmc_three_stage_sampler_geometry import BOUNDARY_COORDINATE_SYSTEM_ID, CoordinateSaturation, _sigmoid
+from .mcmc_three_stage_sampler_geometry import (
+    BOUNDARY_COORDINATE_SYSTEM_ID, CoordinateSaturation, PhysicalMappingError, _sigmoid,
+)
 from .mcmc_corrected_de_snooker import CorrectedDESnookerMove, DegenerateSnookerProposal
 
 
@@ -30,6 +32,7 @@ REASON_CODES = {
     "nonfinite_gpp_prediction": 3,
     "nonfinite_sr_prediction": 4,
     "coordinate_saturation": 5,
+    "physical_mapping_rejection": 6,
 }
 
 BLOB_DTYPE = np.dtype([
@@ -236,6 +239,15 @@ class BoundaryProposalAuditLedger:
                                "physical": None, "events": events,
                                "log_abs_det_jacobian": float("-inf")}])
                 continue
+            except PhysicalMappingError as exc:
+                if not getattr(self.geometry, "reject_physical_mapping_errors", False):
+                    raise
+                event = dict(exc.details)
+                mapped.append({"events": (event,)})
+                self._append([{**base, "transition": "examined", "u": _sigmoid(z),
+                               "physical": None, "events": (event,),
+                               "log_abs_det_jacobian": float("-inf")}])
+                continue
             except Exception as exc:
                 details = getattr(exc, "details", {})
                 self._append([{**earlier, "transition": "failed", "stage": "batch_aborted_before_target"}
@@ -288,6 +300,17 @@ class BoundaryProposalAuditLedger:
             mapping_events = mapping["events"] if isinstance(mapping, dict) else mapping.events
             if not isinstance(mapping, dict) and list(mapping_events) != list(target_events[local]):
                 raise RuntimeError("target and audit mapping events differ")
+            if isinstance(mapping, dict) and any(
+                event.get("kind") in ("physical_endpoint", "out_of_support",
+                                      "nonfinite_physical", "nonfinite_jacobian",
+                                      "invalid_conditional_interval")
+                for event in mapping_events
+            ):
+                if (list(mapping_events) != list(target_events[local])
+                        or blobs is None or int(blobs[local]["reason_code"]) != 6
+                        or not np.isneginf(log_probabilities[local])
+                        or bool(accepted[int(base["walker"])])):
+                    raise RuntimeError("PPE2 physical mapping rejection audit differs from target")
             blob_payload = None
             if blobs is not None:
                 value = blobs[local]
@@ -480,7 +503,9 @@ def sampler_identity(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     if missing:
         raise ValueError(f"sampler identity missing fields: {missing}")
     normalized = dict(payload)
-    if normalized.get("coordinate_system_id") == BOUNDARY_COORDINATE_SYSTEM_ID:
+    boundary_identity = (normalized.get("coordinate_system_id") == BOUNDARY_COORDINATE_SYSTEM_ID
+                         or normalized.get("boundary_event_policy") is True)
+    if boundary_identity:
         new_required = {
             "geometry_source_sha256", "sampler_source_sha256", "posterior_source_sha256",
             "execution_checksum_manifest_sha256", "release_manifest_sha256",
@@ -490,6 +515,18 @@ def sampler_identity(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
         absent = sorted(new_required - set(normalized))
         if absent:
             raise ValueError(f"boundary sampler identity missing fields: {absent}")
+        if normalized.get("boundary_event_policy") is True:
+            fixture_required = {
+                "likelihood_target_id", "observation_release_id",
+                "observation_manifest_sha256", "scientific_configuration_sha256",
+                "run_kind",
+            }
+            if normalized.get("run_kind") == "integration_validation_fixture":
+                fixture_required.update({"inference_implementation_id",
+                                         "inference_adapter_source_sha256"})
+            absent = sorted(fixture_required - set(normalized))
+            if absent:
+                raise ValueError(f"configured sampler identity missing fields: {absent}")
         normalized["schema"] = "mcmc-three-stage-sampler-identity-v3"
     elif "coordinate_system_id" in normalized:
         new_required = {
@@ -532,15 +569,59 @@ def run_sampler_block(
     else:
         root.mkdir(parents=True)
     completed_backend_guard(root)
+    if (identity.get("site") != posterior.site
+            or identity.get("prior_id") != posterior.prior.prior_id
+            or identity.get("parameter_names") != list(posterior.prior.names)
+            or identity.get("release_manifest_sha256", posterior.release.config.release_manifest_sha256)
+            != posterior.release.config.release_manifest_sha256
+            or identity.get("likelihood_target_id", posterior.likelihood_target.target_id)
+            != posterior.likelihood_target.target_id):
+        raise ValueError("sampler scientific identity does not match posterior")
+    if ("observation_manifest_sha256" in identity
+            and identity["observation_manifest_sha256"]
+            != posterior.observations.release_manifest_sha256):
+        raise ValueError("sampler observation identity does not match posterior")
+    if ("observation_release_id" in identity
+            and identity["observation_release_id"] != posterior.observations.release_id):
+        raise ValueError("sampler observation release does not match posterior")
+    expected_config_sha = getattr(posterior, "scientific_configuration_sha256", None)
+    if expected_config_sha is not None \
+            and identity.get("scientific_configuration_sha256") != expected_config_sha:
+        raise ValueError("sampler scientific configuration does not match posterior")
+    expected_run_kind = getattr(posterior, "run_kind", None)
+    if expected_run_kind is not None and identity.get("run_kind") != expected_run_kind:
+        raise ValueError("sampler fixture/production role does not match posterior")
+    if expected_run_kind == "integration_validation_fixture":
+        adapter_path = Path(__file__).resolve().parent / "mcmc_general_coupled_adapter.py"
+        if (identity.get("inference_implementation_id")
+                != posterior.release.config.implementation_id
+                or identity.get("inference_adapter_source_sha256") != sha256_file(adapter_path)):
+            raise ValueError("sampler inference implementation does not match active source")
     coordinate_id = getattr(posterior, "sampling_coordinate_system", "legacy_three_stage_v1")
-    if coordinate_id in ("ppe1_prior_unit_logit_v1", BOUNDARY_COORDINATE_SYSTEM_ID):
+    boundary_events = bool(getattr(posterior.sampling_geometry, "supports_boundary_events", False))
+    if boundary_events and coordinate_id != BOUNDARY_COORDINATE_SYSTEM_ID:
+        required_identity = (
+            "likelihood_target_id", "observation_release_id",
+            "observation_manifest_sha256", "scientific_configuration_sha256",
+            "run_kind", "boundary_event_policy",
+        )
+        if any(name not in identity for name in required_identity):
+            raise ValueError("configured boundary sampler identity is incomplete")
+    if coordinate_id in ("ppe1_prior_unit_logit_v1", BOUNDARY_COORDINATE_SYSTEM_ID) or boundary_events:
         if identity.get("coordinate_system_id") != coordinate_id:
             raise ValueError("new coordinate system requires exact sampler identity")
     elif "coordinate_system_id" in identity:
         raise ValueError("sampler coordinate identity does not match posterior")
+    if (boundary_events and coordinate_id != BOUNDARY_COORDINATE_SYSTEM_ID
+            and identity.get("boundary_event_policy") is not True):
+        raise ValueError("registered boundary geometry requires audited sampler identity")
+    posterior_policy = getattr(posterior, "coordinate_numerical_policy_sha256", None)
+    if boundary_events and posterior_policy is not None \
+            and identity.get("numerical_policy_sha256") != posterior_policy:
+        raise ValueError("sampler numerical-policy identity does not match posterior")
     identity_sha = _load_or_create_identity(root, identity, resume=resume)
     backend_path = root / "active_backend.h5"
-    if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID:
+    if boundary_events:
         ledger = BoundaryProposalAuditLedger(
             root / "proposal_ledger.jsonl", geometry=posterior.sampling_geometry,
             identity=identity, resume=resume,
@@ -573,7 +654,7 @@ def run_sampler_block(
         backend.reset(nwalkers, ndim)
         start_state = initial
     target = ThreeStageSamplingTarget(posterior)
-    if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID:
+    if boundary_events:
         ledger.target = target
     if move_id == "SN_PREFLIGHT":
         if coordinate_id != BOUNDARY_COORDINATE_SYSTEM_ID or not str(identity.get("run_id", "")).startswith("iter008_preflight_"):
@@ -597,15 +678,15 @@ def run_sampler_block(
             "DEMove": {"weight": de_weight, "sigma": 1.0e-5, "gamma0": gamma0},
             "DESnookerMove": {"weight": snooker_weight, "gammas": 1.7,
                               "implementation": "repository_corrected_upstream_946e6642"
-                              if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID else "installed"},
+                              if boundary_events else "installed"},
         }
-        snooker = (AuditedCorrectedDESnookerMove(ledger) if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID
+        snooker = (AuditedCorrectedDESnookerMove(ledger) if boundary_events
                    else AuditedDESnookerMove(ledger))
         moves = [(AuditedDEMove(ledger, gamma0=gamma0), de_weight),
                  (snooker, snooker_weight)]
     else:
         raise ValueError(f"unsupported move configuration: {move_id}")
-    if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID and identity.get("move_configuration") != expected_moves:
+    if boundary_events and identity.get("move_configuration") != expected_moves:
         raise ValueError("sampler move configuration and identity differ")
     sampler = emcee.EnsembleSampler(
         nwalkers, ndim, target, moves=moves, backend=backend, vectorize=True,
@@ -614,13 +695,13 @@ def run_sampler_block(
     if not resume:
         random = np.random.RandomState(int(identity["seed"]))
         sampler.random_state = random.get_state()
-        if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID:
+        if boundary_events:
             ledger.record_retained_state(initial, step=0)
     while int(sampler.iteration) < int(target_iteration):
         ledger.current_step = int(sampler.iteration) + 1
         sampler.run_mcmc(start_state if int(sampler.iteration) == 0 else None, 1, progress=False)
         start_state = None
-        if coordinate_id == BOUNDARY_COORDINATE_SYSTEM_ID:
+        if boundary_events:
             ledger.record_retained_state(sampler.get_last_sample().coords, step=int(sampler.iteration))
         if int(sampler.iteration) % int(checkpoint_interval) == 0:
             immutable_checkpoint_snapshot(

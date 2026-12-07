@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,8 @@ def _read(path: Path) -> dict[str, Any]:
 
 def load_target_and_population(config: dict[str, Any], site: str, target_slot: int,
                                population_id: int) -> tuple[FixedLikelihoodTarget, Path, np.ndarray, dict]:
-    if site not in config["sites"] or target_slot not in (0, 1) or not 0 <= population_id < 6:
+    if (site not in config["sites"] or target_slot not in (0, 1)
+            or not 0 <= population_id < config["populations"]):
         raise ValueError("site, target, or population is outside approved scope")
     root = Path(config["runtime_root"]) / "initialization" / site
     summary_path = root / "initialization.json"
@@ -37,6 +39,12 @@ def load_target_and_population(config: dict[str, Any], site: str, target_slot: i
     if summary["routing_sha256"] != sha256_file(route_path):
         raise ValueError("routing artifact changed after initialization")
     route = _read(route_path)
+    expected_run_kind = config.get("run_kind", "historical_ppe1_production")
+    if (expected_run_kind == "integration_validation_fixture"
+            and (summary.get("run_kind") != expected_run_kind
+                 or route.get("run_kind") != expected_run_kind
+                 or route.get("source_config_sha256") != config.get("_validated_source_sha256"))):
+        raise ValueError("initialization fixture identity mismatch")
     target_id = route["target_ids"][target_slot]
     if (target_slot == 0 and target_id not in ("L0", "L1")) or (target_slot == 1 and target_id != "W8"):
         raise ValueError("production target slot does not match frozen route")
@@ -45,10 +53,15 @@ def load_target_and_population(config: dict[str, Any], site: str, target_slot: i
     if (payload["routing_sha256"] != sha256_file(route_path)
             or payload["source_config_sha256"] != route["source_config_sha256"]):
         raise ValueError("immutable target source identity mismatch")
+    if expected_run_kind == "integration_validation_fixture" \
+            and payload.get("run_kind") != expected_run_kind:
+        raise ValueError("target fixture label mismatch")
     identity = payload["likelihood_target"]
     target = FixedLikelihoodTarget(target_id, identity["gpp_rho"], identity["sr_rho"])
     if target.identity() != identity:
         raise ValueError("immutable target definition mismatch")
+    if len(summary.get("populations", ())) != config["populations"]:
+        raise ValueError("configured population inventory mismatch")
     population = summary["populations"][population_id]
     population_path = Path(population["path"])
     if population["sha256"] != sha256_file(population_path):
@@ -56,7 +69,14 @@ def load_target_and_population(config: dict[str, Any], site: str, target_slot: i
     with np.load(population_path, allow_pickle=False) as values:
         sampler = np.asarray(values["sampler"], dtype=np.float64)
         physical = np.asarray(values["physical"], dtype=np.float64)
-    if sampler.shape != (64, 18) or physical.shape != (64, 18) or not np.all(np.isfinite(sampler)):
+        if expected_run_kind == "integration_validation_fixture" and (
+            str(values["run_kind"]) != expected_run_kind
+            or str(values["source_config_sha256"]) != config["_validated_source_sha256"]
+        ):
+            raise ValueError("population fixture label mismatch")
+    if (sampler.shape != (config["walkers"], 18)
+            or physical.shape != (config["walkers"], 18)
+            or not np.all(np.isfinite(sampler))):
         raise ValueError("population coordinates are invalid")
     return target, population_path, sampler, {"summary": summary, "route": route,
                                                "target_path": target_path,
@@ -98,37 +118,38 @@ def sampler_identity(config: dict[str, Any], *, site: str, target: FixedLikeliho
     }
 
 
-def validate_chain(run: Path, posterior: Any, *, steps: int, target: FixedLikelihoodTarget) -> dict[str, Any]:
+def validate_chain(run: Path, posterior: Any, *, steps: int, target: FixedLikelihoodTarget,
+                   walkers: int = 64) -> dict[str, Any]:
     backend = emcee.backends.HDFBackend(str(run / "active_backend.h5"), read_only=True)
-    if backend.iteration != steps or backend.shape != (64, 18):
-        raise RuntimeError("production backend has incorrect step/walker geometry")
+    if backend.iteration != steps or backend.shape != (walkers, 18):
+        raise RuntimeError("calibration backend has incorrect step/walker geometry")
     chain = backend.get_chain()
     probability = backend.get_log_prob()
     blobs = backend.get_blobs()
     if not np.all(np.isfinite(chain)) or not np.all(np.isfinite(probability)):
-        raise RuntimeError("production chain contains nonfinite retained coordinates or scores")
+        raise RuntimeError("calibration chain contains nonfinite retained coordinates or scores")
     if not all(np.all(np.isfinite(blobs[name])) for name in (
             "log_physical_posterior", "log_prior", "log_likelihood_gpp",
             "log_likelihood_sr", "log_likelihood_cn", "log_abs_det_jacobian")):
-        raise RuntimeError("production chain contains nonfinite component scores")
+        raise RuntimeError("calibration chain contains nonfinite component scores")
     physical = posterior.sampling_geometry.sampler_to_physical(chain.reshape(-1, 18))
     if not np.all(posterior.prior.support_mask(physical)):
-        raise RuntimeError("production retained state violates PPE1 support")
+        raise RuntimeError("calibration retained state violates configured physical support")
     components = (blobs["log_prior"] + blobs["log_likelihood_gpp"]
                   + blobs["log_likelihood_sr"] + blobs["log_likelihood_cn"])
     if (np.max(np.abs(blobs["log_physical_posterior"] - components)) > 1e-9
             or np.max(np.abs(probability - components - blobs["log_abs_det_jacobian"])) > 1e-9):
-        raise RuntimeError("production component sum or Jacobian identity failed")
+        raise RuntimeError("calibration component sum or Jacobian identity failed")
     completed = accepted = 0
     with (run / "proposal_ledger.jsonl").open(encoding="utf-8") as stream:
         for line in stream:
             if '"transition": "completed"' in line:
                 completed += 1
                 accepted += bool(json.loads(line)["accepted"])
-    if completed != steps * 64:
-        raise RuntimeError("production ledger is incomplete")
+    if completed != steps * walkers:
+        raise RuntimeError("calibration ledger is incomplete")
     moved = int(np.sum(np.any(np.any(chain[1:] != chain[:-1], axis=2), axis=0)))
-    return {"steps": steps, "walkers": 64, "proposals": completed,
+    return {"steps": steps, "walkers": walkers, "proposals": completed,
             "accepted_proposals": accepted, "moved_walkers": moved,
             "zero_movement": moved == 0,
             "target": target.identity(),
@@ -137,6 +158,8 @@ def validate_chain(run: Path, posterior: Any, *, steps: int, target: FixedLikeli
 
 def sample_production(config: dict[str, Any], *, site: str, task: int,
                       threads: int, attempt: int = 1) -> dict[str, Any]:
+    if config.get("run_kind") == "integration_validation_fixture":
+        raise ValueError("integration fixture cannot enter production sampling")
     if not 0 <= task < 12 or not 1 <= attempt <= 2:
         raise ValueError("production task or attempt outside contract")
     target_slot, population_id = divmod(task, 6)
@@ -171,6 +194,171 @@ def sample_production(config: dict[str, Any], *, site: str, task: int,
                    "population_id": population_id, "seed": seed, "attempt": attempt,
                    "threads": threads, "completed": final})
     write_json_exclusive(run / "sample_report.json", report)
+    return report
+
+
+def fixture_sampler_identity(config: dict[str, Any], *, site: str,
+                             target: FixedLikelihoodTarget, target_path: Path,
+                             population_path: Path, summary_path: Path,
+                             target_slot: int, population_id: int,
+                             threads: int, source_manifest: Path) -> dict[str, Any]:
+    """Bind one bounded PPE2 fixture to every scientific and execution identity."""
+    if (config.get("run_kind") != "integration_validation_fixture"
+            or threads != config["cpus_per_task"]):
+        raise ValueError("fixture run kind or numerical-library threads differ from contract")
+    if not (0 <= target_slot < 2 and 0 <= population_id < config["populations"]):
+        raise ValueError("fixture target or population outside contract")
+    prior = Prior18.from_directory(config["prior"]["prior_id"],
+                                   config["prior"]["design_root"])
+    submitted_root = (Path(config["runtime_root"]) / "submitted").resolve()
+    package_manifest = source_manifest.resolve()
+    if not package_manifest.is_relative_to(submitted_root) or not package_manifest.is_file():
+        raise ValueError("fixture submitted source manifest is missing or outside run root")
+    gamma = 0.5 * 2.38 / math.sqrt(2.0 * len(prior.names))
+    site_index = config["site_indices"][site]
+    return {
+        "run_id": (f"iter014_{site.lower()}_{target.target_id.lower()}_"
+                   f"p{population_id}_fixture"),
+        "site": site, "chain_role": "iter014_integration_validation_fixture",
+        "run_kind": config["run_kind"],
+        "scientific_configuration_sha256": config["_validated_source_sha256"],
+        "prior_id": prior.prior_id, "parameter_names": list(prior.names),
+        "posterior_target_sha256": sha256_file(target_path),
+        "pool_sha256": sha256_file(summary_path),
+        "walker_sha256": sha256_file(population_path),
+        "walker_coordinates_sha256": sha256_file(population_path),
+        "emcee_version": emcee.__version__,
+        "move_configuration": {
+            "DEMove": {"weight": 0.5, "sigma": 1e-5, "gamma0": gamma},
+            "DESnookerMove": {"weight": 0.5, "gammas": 1.7,
+                              "implementation": "repository_corrected_upstream_946e6642"},
+        },
+        "seed": (config["sampler_seed_base"] + 1000 * site_index
+                 + 100 * target_slot + population_id),
+        "nwalkers": config["walkers"], "ndim": len(prior.names),
+        "coordinate_system_id": config["coordinate"]["coordinate_system_id"],
+        "boundary_event_policy": True,
+        "geometry_source_sha256": sha256_file(REPO / "model_ELM/mcmc_ppe2_sampler_geometry.py"),
+        "sampler_source_sha256": sha256_file(REPO / "model_ELM/mcmc_three_stage_sampler.py"),
+        "posterior_source_sha256": sha256_file(REPO / "model_ELM/mcmc_three_stage_posterior.py"),
+        "corrected_move_source_sha256": sha256_file(REPO / "model_ELM/mcmc_corrected_de_snooker.py"),
+        "numerical_policy_sha256": config["coordinate"]["numerical_policy_sha256"],
+        "execution_checksum_manifest_sha256": sha256_file(package_manifest),
+        "release_manifest_sha256": config["surrogate"]["release_manifest_sha256"],
+        "inference_implementation_id": config["surrogate"]["implementation_id"],
+        "inference_adapter_source_sha256": sha256_file(
+            REPO / "model_ELM/mcmc_general_coupled_adapter.py"),
+        "observation_release_id": config["observation"]["release_id"],
+        "observation_manifest_sha256": config["observation"]["release_manifest_sha256"],
+        "population_path": str(population_path),
+        "likelihood_target_id": target.target_id,
+        "numerical_library_threads": threads,
+    }
+
+
+def _reject_incompatible_restarts(*, posterior: Any, initial: np.ndarray,
+                                  run: Path, identity: dict[str, Any]) -> list[str]:
+    """Prove incompatible scientific identities fail before any proposal."""
+    backend_path = run / "active_backend.h5"
+    ledger_path = run / "proposal_ledger.jsonl"
+    before_step = emcee.backends.HDFBackend(str(backend_path), read_only=True).iteration
+    before_ledger = sha256_file(ledger_path)
+    cases = {
+        "prior": {"prior_id": "incompatible_prior"},
+        "coordinate": {"coordinate_system_id": "incompatible_coordinate"},
+        "surrogate": {"release_manifest_sha256": "0" * 64},
+        "inference_implementation": {"inference_implementation_id": "incompatible_inference"},
+        "observation": {"observation_manifest_sha256": "0" * 64},
+        "site": {"site": "incompatible_site"},
+        "target": {"likelihood_target_id": "incompatible_target"},
+        "scientific_configuration": {"scientific_configuration_sha256": "0" * 64},
+    }
+    rejected = []
+    for label, change in cases.items():
+        changed = {**identity, **change}
+        try:
+            run_sampler_block(posterior=posterior, initial_sampler_coordinates=initial,
+                              run_directory=run, identity=changed, target_iteration=8,
+                              checkpoint_interval=4, resume=True, move_id="M3")
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError(f"incompatible {label} restart was accepted")
+        if (emcee.backends.HDFBackend(str(backend_path), read_only=True).iteration != before_step
+                or sha256_file(ledger_path) != before_ledger):
+            raise RuntimeError(f"incompatible {label} restart changed proposal state")
+        rejected.append(label)
+    return rejected
+
+
+def sample_integration_fixture(config: dict[str, Any], *, site: str, task: int,
+                               threads: int, source_manifest: Path,
+                               attempt: int = 1) -> dict[str, Any]:
+    """Run one of the sixteen approved full and exact-restart M3 pairs."""
+    if (config.get("run_kind") != "integration_validation_fixture" or not 0 <= task < 4
+            or not 1 <= attempt <= config["shared_retry_submissions"] + 1):
+        raise ValueError("sampling task is outside Iter014 fixture scope")
+    target_slot, population_id = divmod(task, config["populations"])
+    target, population_path, initial, metadata = load_target_and_population(
+        config, site, target_slot, population_id)
+    posterior = build_posterior(config, site, target)
+    if not np.all(posterior.prior.support_mask(metadata["physical"])):
+        raise ValueError("fixture starting population violates physical prior support")
+    summary_path = Path(config["runtime_root"]) / "initialization" / site / "initialization.json"
+    identity = fixture_sampler_identity(
+        config, site=site, target=target, target_path=metadata["target_path"],
+        population_path=population_path, summary_path=summary_path,
+        target_slot=target_slot, population_id=population_id, threads=threads,
+        source_manifest=source_manifest)
+    root = (Path(config["runtime_root"]) / "fixtures" / site / target.target_id
+            / f"population_{population_id}" / f"attempt_{attempt:03d}")
+    full, split = root / "uninterrupted", root / "restart"
+    full_start = time.perf_counter()
+    run_sampler_block(posterior=posterior, initial_sampler_coordinates=initial,
+                      run_directory=full, identity=identity, target_iteration=8,
+                      checkpoint_interval=4, move_id="M3")
+    full_elapsed = time.perf_counter() - full_start
+    split_start = time.perf_counter()
+    run_sampler_block(posterior=posterior, initial_sampler_coordinates=initial,
+                      run_directory=split, identity=identity, target_iteration=4,
+                      checkpoint_interval=4, move_id="M3")
+    rejected = _reject_incompatible_restarts(
+        posterior=posterior, initial=initial, run=split, identity=identity)
+    run_sampler_block(posterior=posterior, initial_sampler_coordinates=initial,
+                      run_directory=split, identity=identity, target_iteration=8,
+                      checkpoint_interval=4, resume=True, move_id="M3")
+    split_elapsed = time.perf_counter() - split_start
+    if not all(math.isfinite(value) and value > 0 for value in (full_elapsed, split_elapsed)):
+        raise RuntimeError("fixture sampler elapsed time is invalid")
+    comparison = compare_restart(full, split)
+    full_report = validate_chain(full, posterior, steps=8, target=target,
+                                 walkers=config["walkers"])
+    split_report = validate_chain(split, posterior, steps=8, target=target,
+                                  walkers=config["walkers"])
+    if full_report["proposals"] + split_report["proposals"] != 1024:
+        raise RuntimeError("fixture proposal accounting differs from approved pair")
+    full_close = finalize_sampler_run(full, decision="iter014_validation_fixture_complete")
+    split_close = finalize_sampler_run(split, decision="iter014_validation_fixture_replay_complete")
+    report = {
+        "schema": "iter014-m3-restart-fixture-v1", "run_kind": config["run_kind"],
+        "site": site, "task": task, "attempt": attempt, "target_slot": target_slot,
+        "population_id": population_id, "target": target.identity(),
+        "seed": identity["seed"], "threads": threads,
+        "scientific_configuration_sha256": config["_validated_source_sha256"],
+        "identity_rejections": rejected, "comparison": comparison,
+        "uninterrupted": full_report, "restart": split_report,
+        "fixture_proposals": 1024,
+        "proposal_timing": {
+            "measurement": "walltime_including_checkpoint_io_and_restart_identity_rejections",
+            "uninterrupted_seconds": full_elapsed,
+            "restart_replay_seconds": split_elapsed,
+            "uninterrupted_proposals_per_second": full_report["proposals"] / full_elapsed,
+            "restart_replay_proposals_per_second": split_report["proposals"] / split_elapsed,
+        },
+        "nonproposal_startup_surrogate_evaluations": 2 * config["walkers"],
+        "completed": {"uninterrupted": full_close, "restart": split_close},
+    }
+    write_json_exclusive(root / "fixture_report.json", report)
     return report
 
 

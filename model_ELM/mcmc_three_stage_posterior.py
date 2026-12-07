@@ -9,10 +9,10 @@ from typing import Sequence
 import numpy as np
 from netCDF4 import Dataset
 
-from .mcmc_prior import PPE1, Prior18
+from .mcmc_prior import Prior18
 from .mcmc_three_stage_sampler_geometry import (
-    BOUNDARY_COORDINATE_SYSTEM_ID, CoordinateSaturation,
-    PriorUnitLogitBoundaryGeometry, PriorUnitLogitGeometry,
+    BOUNDARY_COORDINATE_SYSTEM_ID, CoordinateSaturation, PhysicalMappingError,
+    load_sampling_geometry,
 )
 from .mcmc_three_stage_likelihood import (
     FixedLikelihoodTarget, fixed_gap_ar1_gaussian_log_likelihood,
@@ -76,11 +76,12 @@ class ThreeStagePosterior:
         end: int | None = None,
         member_chunk: int = 16,
         sampling_coordinate_system: str = "legacy_three_stage_v1",
+        coordinate_numerical_policy_sha256: str | None = None,
         likelihood_target: FixedLikelihoodTarget | None = None,
     ) -> None:
         if site not in release.config.sites or observations.site != site:
             raise ValueError("posterior site identity mismatch")
-        if prior.prior_id != PPE1 or release.config.prior_id != prior.prior_id:
+        if release.config.prior_id != prior.prior_id:
             raise ValueError("posterior prior/release incompatibility")
         if gpp_resolution not in ("hourly", "daily") or sr_resolution not in ("hourly", "daily"):
             raise ValueError("posterior flux resolution must be hourly or daily")
@@ -101,15 +102,12 @@ class ThreeStagePosterior:
             raise ValueError("weighted C/N target requires joint C/N")
         self.site = site
         self.prior = prior
-        if sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
-            self.sampling_geometry = PriorUnitLogitBoundaryGeometry(prior)
-        elif sampling_coordinate_system == "ppe1_prior_unit_logit_v1":
-            self.sampling_geometry = PriorUnitLogitGeometry(prior)
-        elif sampling_coordinate_system == "legacy_three_stage_v1":
-            self.sampling_geometry = prior.coordinate_transform
-        else:
-            raise ValueError("unsupported three-stage sampling coordinate system")
+        self.sampling_geometry = load_sampling_geometry(
+            prior, sampling_coordinate_system,
+            numerical_policy_sha256=coordinate_numerical_policy_sha256,
+        )
         self.sampling_coordinate_system = sampling_coordinate_system
+        self.coordinate_numerical_policy_sha256 = coordinate_numerical_policy_sha256
         self.release = release
         self.observations = observations
         self.gpp_resolution = gpp_resolution
@@ -133,9 +131,10 @@ class ThreeStagePosterior:
             [int(group[0]) // 24 for group in self.sr_operator.forcing_hour_groups],
             dtype=np.int64,
         )
-        for days in (self.gpp_calendar_days, self.sr_calendar_days):
-            if days.size == 0 or np.any(np.diff(days) <= 0):
-                raise ValueError("flux calendar-day mapping is not strictly increasing")
+        for days, resolution in ((self.gpp_calendar_days, gpp_resolution),
+                                 (self.sr_calendar_days, sr_resolution)):
+            if days.size == 0 or np.any(np.diff(days) < (1 if resolution == "daily" else 0)):
+                raise ValueError("flux calendar-day mapping violates resolution ordering")
             days.setflags(write=False)
         snapshot_root = Path(release.config.snapshot_root)
         with Dataset(str(snapshot_root / "sites" / site / "input_data_v1.nc"), "r") as dataset:
@@ -146,6 +145,12 @@ class ThreeStagePosterior:
             self.time = np.asarray(dataset.variables["time"][:self.end], dtype=np.int64)
         if not np.array_equal(self.time, np.arange(self.end, dtype=np.int64)):
             raise ValueError("posterior forcing time axis mismatch")
+
+    @staticmethod
+    def _uses_boundary_events(instance: object) -> bool:
+        geometry = getattr(instance, "sampling_geometry", None)
+        return bool(getattr(geometry, "supports_boundary_events", False)
+                    or getattr(instance, "sampling_coordinate_system", None) == BOUNDARY_COORDINATE_SYSTEM_ID)
 
     def _invalid_result(self, log_prior: float, *, reason: str = "outside_prior_support") -> PosteriorResult:
         return PosteriorResult(
@@ -204,6 +209,7 @@ class ThreeStagePosterior:
     def _provenance(self) -> dict[str, object]:
         return {
             "release_id": self.release.config.release_id,
+            "inference_implementation_id": self.release.config.implementation_id,
             "release_manifest_sha256": self.release.config.release_manifest_sha256,
             "snapshot_sha256": self.release.config.snapshot_sha256,
             "uncertainty_handoff_sha256": self.release.config.uncertainty_handoff_sha256,
@@ -214,6 +220,8 @@ class ThreeStagePosterior:
             "observation_coverage_policy": dict(self.observations.coverage_policy),
             "observation_manifest_sha256": self.observations.release_manifest_sha256,
             "observation_validation_sha256": self.observations.validation_report_sha256,
+            "coordinate_system_id": self.sampling_coordinate_system,
+            "coordinate_numerical_policy_sha256": self.coordinate_numerical_policy_sha256,
             "site_uncertainty_product_sha256": self.observations.uncertainty_product_sha256,
             "site_soil_product_sha256": self.observations.soil_product_sha256,
             "site_depth_source_sha256": self.observations.depth_source_sha256,
@@ -265,7 +273,7 @@ class ThreeStagePosterior:
                 raise ValueError("three-stage inference provenance indicates target leakage")
             likelihood_started = timing.perf_counter()
             for local, original in enumerate(selected_indices):
-                if (self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID
+                if (ThreeStagePosterior._uses_boundary_events(self)
                         and self._boundary_sampling_active
                         and self._boundary_target_progress.get("phase") in ("target_batch", "physical_likelihood_loop")):
                     self._boundary_target_progress["phase"] = "physical_likelihood_loop"
@@ -340,7 +348,7 @@ class ThreeStagePosterior:
                     gpp_raw_min=gpp_raw_min,
                     evaluation_error=evaluation_error,
                 )
-                if (self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID
+                if (ThreeStagePosterior._uses_boundary_events(self)
                         and self._boundary_sampling_active
                         and self._boundary_target_progress.get("phase") == "physical_likelihood_loop"):
                     self._boundary_target_progress["physical_completed_positions"].append(
@@ -363,7 +371,7 @@ class ThreeStagePosterior:
             raise ValueError("sampler parameter vector must have shape (18,)")
         if not np.all(np.isfinite(sampler)):
             raise ValueError("sampler parameter vector must be finite")
-        if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+        if ThreeStagePosterior._uses_boundary_events(self):
             return self.evaluate_sampling_batch(sampler[None, :])[0]
         try:
             physical_theta = self.sampling_geometry.sampler_to_physical(sampler)
@@ -394,7 +402,7 @@ class ThreeStagePosterior:
     def evaluate_sampling_batch(
         self, sampler_theta: Sequence[Sequence[float]] | np.ndarray,
     ) -> list[SamplingPosteriorResult]:
-        if self.sampling_coordinate_system != BOUNDARY_COORDINATE_SYSTEM_ID:
+        if not ThreeStagePosterior._uses_boundary_events(self):
             # The legacy method is also called on duck-typed fixtures that
             # implement the posterior protocol but do not inherit this class.
             return ThreeStagePosterior._evaluate_sampling_batch_impl(self, sampler_theta)
@@ -416,7 +424,7 @@ class ThreeStagePosterior:
             raise ValueError("sampler parameter batch must have shape (n,18) with n > 0")
         if not np.all(np.isfinite(sampler)):
             raise ValueError("sampler parameter batch must be finite")
-        if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+        if ThreeStagePosterior._uses_boundary_events(self):
             self._boundary_target_progress = {
                 "phase": "mapping", "current_position": None,
                 "mapped_positions": [], "target_submitted_positions": [],
@@ -427,10 +435,10 @@ class ThreeStagePosterior:
         valid_physical = []
         mapped = {}
         for position, row in enumerate(sampler):
-            if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+            if ThreeStagePosterior._uses_boundary_events(self):
                 self._boundary_target_progress["current_position"] = position
             try:
-                if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+                if ThreeStagePosterior._uses_boundary_events(self):
                     mapping = self.sampling_geometry.map_with_jacobian(row)
                     physical = mapping.physical
                     mapped[position] = mapping
@@ -442,6 +450,17 @@ class ThreeStagePosterior:
                     physical=invalid,
                     log_abs_det_jacobian=float("-inf"),
                     log_sampling_posterior=float("-inf"),
+                )
+                continue
+            except PhysicalMappingError as exc:
+                if not getattr(self.sampling_geometry, "reject_physical_mapping_errors", False):
+                    raise
+                invalid = self._invalid_result(float("-inf"), reason="physical_mapping_rejection")
+                results[position] = SamplingPosteriorResult(
+                    physical=invalid,
+                    log_abs_det_jacobian=float("-inf"),
+                    log_sampling_posterior=float("-inf"),
+                    mapping_events=(dict(exc.details),),
                 )
                 continue
             except (ValueError, FloatingPointError):
@@ -456,21 +475,21 @@ class ThreeStagePosterior:
                 continue
             valid_positions.append(position)
             valid_physical.append(physical)
-            if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+            if ThreeStagePosterior._uses_boundary_events(self):
                 self._boundary_target_progress["mapped_positions"].append(position)
         if valid_positions:
-            if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+            if ThreeStagePosterior._uses_boundary_events(self):
                 self._boundary_valid_positions = list(valid_positions)
                 self._boundary_target_progress["phase"] = "target_batch"
                 self._boundary_target_progress["current_position"] = None
                 self._boundary_target_progress["target_submitted_positions"] = list(valid_positions)
             physical_results = self.evaluate_batch(np.asarray(valid_physical, dtype=np.float64))
-            if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+            if ThreeStagePosterior._uses_boundary_events(self):
                 self._boundary_target_progress["phase"] = "assemble"
             for position, row, physical in zip(valid_positions, sampler[valid_positions], physical_results):
-                if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+                if ThreeStagePosterior._uses_boundary_events(self):
                     self._boundary_target_progress["current_position"] = position
-                if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+                if ThreeStagePosterior._uses_boundary_events(self):
                     jacobian = mapped[position].log_abs_det_jacobian
                     mapping_events = mapped[position].events
                 else:
@@ -484,7 +503,7 @@ class ThreeStagePosterior:
                 )
         if any(value is None for value in results):
             raise RuntimeError("sampling batch result ordering was not completely populated")
-        if self.sampling_coordinate_system == BOUNDARY_COORDINATE_SYSTEM_ID:
+        if ThreeStagePosterior._uses_boundary_events(self):
             self._boundary_target_progress["phase"] = "complete"
             self._boundary_target_progress["current_position"] = None
         return [value for value in results if value is not None]
@@ -505,6 +524,7 @@ def load_three_stage_posterior(
     end: int | None = None,
     member_chunk: int = 16,
     sampling_coordinate_system: str = "legacy_three_stage_v1",
+    coordinate_numerical_policy_sha256: str | None = None,
     likelihood_target: FixedLikelihoodTarget | None = None,
 ) -> ThreeStagePosterior:
     prior = Prior18.from_directory(prior_id, prior_root)
@@ -523,5 +543,6 @@ def load_three_stage_posterior(
         end=end,
         member_chunk=member_chunk,
         sampling_coordinate_system=sampling_coordinate_system,
+        coordinate_numerical_policy_sha256=coordinate_numerical_policy_sha256,
         likelihood_target=likelihood_target,
     )

@@ -14,9 +14,11 @@ import xarray as xr
 from netCDF4 import Dataset
 
 from .mcmc_coupled_adapter import EXPECTED_SNAPSHOT_SHA256
+from .mcmc_prior import PPE2
 
 
 CONFIG_SCHEMA = "mcmc-three-stage-observation-config-v1"
+GENERAL_CONFIG_SCHEMA = "mcmc-three-stage-observation-config-v2"
 ORIGIN = pd.Timestamp("2018-01-01 00:00:00")
 SITES = ("ABBY", "JERC")
 RESOLUTIONS = ("hourly", "daily")
@@ -55,9 +57,12 @@ class ObservationReleaseConfig:
     validation_report_sha256: str
     snapshot_sha256: str
     release_id: str | None = None
+    sites: tuple[str, ...] = SITES
+    prior_id: str | None = None
+    surrogate_release_manifest_sha256: str | None = None
 
     def validate(self) -> None:
-        if self.schema != CONFIG_SCHEMA:
+        if self.schema not in (CONFIG_SCHEMA, GENERAL_CONFIG_SCHEMA):
             raise ValueError(f"unsupported observation config schema: {self.schema}")
         for observed, label in ((self.catalog_sha256, "catalog"),
                                 (self.release_manifest_sha256, "release manifest"),
@@ -65,8 +70,17 @@ class ObservationReleaseConfig:
                                 (self.snapshot_sha256, "snapshot")):
             if len(observed) != 64 or any(ch not in "0123456789abcdef" for ch in observed):
                 raise ValueError(f"configured observation {label} identity mismatch")
-        if self.snapshot_sha256 != EXPECTED_SNAPSHOT_SHA256:
-            raise ValueError("configured observation snapshot compatibility mismatch")
+        if self.schema == CONFIG_SCHEMA:
+            if self.snapshot_sha256 != EXPECTED_SNAPSHOT_SHA256 or self.sites != SITES:
+                raise ValueError("configured historical observation snapshot/site mismatch")
+        else:
+            if (self.prior_id != PPE2 or not self.sites
+                    or len(self.sites) != len(set(self.sites))
+                    or any(not isinstance(site, str) or not site.isalnum() for site in self.sites)
+                    or self.surrogate_release_manifest_sha256 is None
+                    or len(self.surrogate_release_manifest_sha256) != 64
+                    or any(ch not in "0123456789abcdef" for ch in self.surrogate_release_manifest_sha256)):
+                raise ValueError("generalized observation prior/site/surrogate identity mismatch")
         if not Path(self.release_root).expanduser().resolve().is_dir():
             raise ValueError(f"missing observation release root: {self.release_root}")
         if self.release_id is not None and self.release_id != Path(self.release_root).name:
@@ -165,16 +179,30 @@ def _verify_release(config: ObservationReleaseConfig) -> dict:
         raise ValueError("observation catalog contract mismatch")
     if catalog.get("release_manifest_sha256") != config.release_manifest_sha256:
         raise ValueError("observation catalog/manifest mismatch")
-    if (manifest.get("schema") != "mcmc-observation-release-manifest-v1"
+    expected_manifest_schema = ("mcmc-observation-release-manifest-v1"
+                                if config.schema == CONFIG_SCHEMA else
+                                "mcmc-observation-release-manifest-v2")
+    if (manifest.get("schema") != expected_manifest_schema
             or manifest.get("result") != "validated" or manifest.get("release") != release_id):
         raise ValueError("observation manifest contract mismatch")
-    if manifest.get("sites") != ["ABBY", "JERC"] or manifest.get("iter015_fixed_test_access") is not False:
-        raise ValueError("observation site or fixed-test contract mismatch")
+    if config.schema == CONFIG_SCHEMA:
+        if manifest.get("sites") != ["ABBY", "JERC"] or manifest.get("iter015_fixed_test_access") is not False:
+            raise ValueError("historical observation site or fixed-test contract mismatch")
+    else:
+        if (manifest.get("sites") != list(config.sites)
+                or manifest.get("prior_id") != config.prior_id
+                or manifest.get("snapshot_sha256") != config.snapshot_sha256
+                or manifest.get("surrogate_release_manifest_sha256") != config.surrogate_release_manifest_sha256
+                or manifest.get("protected_fixed_test_surrogate_uncertainty_access") is not False
+                or manifest.get("depth_operator_population") != 1024
+                or set(manifest.get("observation_policies", {})) != set(config.sites)
+                or not set(manifest.get("inherited_observation_sites", ())).issubset(config.sites)):
+            raise ValueError("generalized observation scientific identity mismatch")
     records = manifest.get("files", ())
     names = [record["path"] for record in records]
     if len(names) != len(set(names)) or not names:
         raise ValueError("observation manifest file inventory mismatch")
-    if not {"validation_report.json", *(f"sites/{site}/{name}" for site in SITES
+    if not {"validation_report.json", *(f"sites/{site}/{name}" for site in config.sites
                                       for name in ("flux_hourly.nc", "flux_daily.nc", "uncertainty.nc", "soil_cn.json"))}.issubset(names):
         raise ValueError("observation manifest required product missing")
     for record in records:
@@ -195,7 +223,15 @@ def _verify_forcing(config: ObservationReleaseConfig, site: str) -> int:
     snapshot_path = snapshot_root / "manifests" / "dataset_snapshot_r0001.json"
     if _sha256(snapshot_path) != config.snapshot_sha256:
         raise ValueError("forcing snapshot identity mismatch")
-    with Dataset(str(snapshot_root / "sites" / site / "input_data_v1.nc"), "r") as dataset:
+    forcing_path = snapshot_root / "sites" / site / "input_data_v1.nc"
+    if config.schema == GENERAL_CONFIG_SCHEMA:
+        snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        record = snapshot.get("artifacts", {}).get(f"sites/{site}/input_data_v1.nc")
+        if (not isinstance(record, dict) or not forcing_path.is_file()
+                or forcing_path.stat().st_size != record.get("size_bytes")
+                or _sha256(forcing_path) != record.get("sha256")):
+            raise ValueError("configured PPE2 forcing component identity mismatch")
+    with Dataset(str(forcing_path), "r") as dataset:
         time = np.asarray(dataset.variables["time"][:], dtype=np.int64)
         time_var = dataset.variables["time"]
         if str(getattr(time_var, "units", "")) != "hours since 2018-01-01 00:00:00":
@@ -205,6 +241,44 @@ def _verify_forcing(config: ObservationReleaseConfig, site: str) -> int:
     if time.shape != (61320,) or not np.array_equal(time, np.arange(61320, dtype=np.int64)):
         raise ValueError("forcing time axis mismatch")
     return int(time.size)
+
+
+def _verify_general_gpp_policy(hourly: xr.Dataset, daily: xr.Dataset,
+                               policy: str, *, require_policy_attrs: bool = False) -> None:
+    raw = np.asarray(hourly.GPP_raw.values, dtype=np.float64)
+    dt = np.asarray(hourly.GPP_DT.values, dtype=np.float64)
+    nt = np.asarray(hourly.GPP_NT.values, dtype=np.float64)
+    half = np.asarray(hourly.GPP_halfdiff.values, dtype=np.float64)
+    gated = np.asarray(hourly.GPP_gated.values, dtype=np.float64)
+    sigma = np.asarray(hourly.GPP_obs_sigma.values, dtype=np.float64)
+    source = np.asarray(hourly.GPP_error_source.values, dtype=np.int64)
+    if policy == "paired_dt_nt_halfdiff_v1":
+        np.testing.assert_allclose(raw, (dt + nt) / 2.0, rtol=0, atol=1e-12, equal_nan=True)
+        np.testing.assert_allclose(half, (dt - nt) / 2.0, rtol=0, atol=1e-12, equal_nan=True)
+        expected_sigma = np.maximum.reduce([
+            np.abs(half), 0.10 * np.abs(raw), np.full(raw.shape, 0.05),
+        ])
+        if np.any(source[np.isfinite(raw)] != 1):
+            raise ValueError("paired GPP observation-error source mismatch")
+    elif policy == "dt_only_relative_10_percent_floor_0p05_v1":
+        if not np.all(np.isnan(nt)) or not np.all(np.isnan(half)):
+            raise ValueError("DT-only GPP release synthesized unavailable NT or half-difference")
+        np.testing.assert_allclose(raw, dt, rtol=0, atol=1e-12, equal_nan=True)
+        expected_sigma = np.maximum(0.10 * np.abs(raw), 0.05)
+        if np.any(source[np.isfinite(raw)] != 4):
+            raise ValueError("DT-only GPP observation-error source mismatch")
+        if np.any(np.asarray(hourly.GPP_NT_accepted_half_count.values) != 0):
+            raise ValueError("DT-only release has accepted NT half-hours")
+    else:
+        raise ValueError(f"unsupported configured GPP observation policy: {policy}")
+    np.testing.assert_allclose(gated, np.maximum(raw, 0.0), rtol=0, atol=1e-12,
+                               equal_nan=True)
+    np.testing.assert_allclose(sigma, expected_sigma, rtol=0, atol=1e-12,
+                               equal_nan=True)
+    allowed = (policy,) if require_policy_attrs else (None, policy)
+    if (hourly.attrs.get("gpp_observation_policy") not in allowed
+            or daily.attrs.get("gpp_observation_policy") not in allowed):
+        raise ValueError("GPP observation policy metadata conflict")
 
 
 def _hourly_operator(hourly: xr.Dataset, variable: str, rmse: float) -> FluxObservationOperator:
@@ -284,7 +358,7 @@ def _daily_operator(
 def load_three_stage_observations(
     *, site: str, config: ObservationReleaseConfig,
 ) -> ThreeStageObservationContext:
-    if site not in SITES:
+    if site not in config.sites:
         raise ValueError(f"unsupported observation site: {site}")
     manifest = _verify_release(config)
     forcing_hours = _verify_forcing(config, site)
@@ -296,6 +370,17 @@ def load_three_stage_observations(
         daily = opened.load()
     with xr.open_dataset(site_root / "uncertainty.nc") as opened:
         uncertainty = opened.load()
+    general_gpp_policy = None
+    if config.schema == GENERAL_CONFIG_SCHEMA:
+        policy_record = manifest["observation_policies"][site]
+        if (not isinstance(policy_record, dict)
+                or policy_record.get("sr") != "provided_or_relative_10_percent_floor_0p05_v1"):
+            raise ValueError("unsupported configured SR observation policy")
+        general_gpp_policy = policy_record.get("gpp")
+        _verify_general_gpp_policy(
+            hourly, daily, general_gpp_policy,
+            require_policy_attrs=site not in manifest["inherited_observation_sites"],
+        )
     if hourly.attrs.get("schema") != "mcmc-observation-flux-hourly-v1" or hourly.attrs.get("site") != site:
         raise ValueError("hourly observation schema/site mismatch")
     if daily.attrs.get("schema") != "mcmc-observation-flux-daily-v1" or daily.attrs.get("site") != site:
@@ -386,14 +471,19 @@ def load_three_stage_observations(
         raise ValueError("C/N observational CV contract mismatch")
     records = {item["path"]: item["sha256"] for item in manifest["files"]}
     sources = manifest["source_identities"]
+    coverage_policy = {
+        "gpp_min_hours": thresholds["GPP"], "sr_min_hours": thresholds["SR"],
+        "gpp_pre_fill_min_hours": pre_fill_min if reconstruction else None,
+        "gpp_max_physical_gap_hours": maximum_gap if reconstruction else None,
+        "gpp_reconstructed_hours": reconstructed_hours if reconstruction else None,
+        "gpp_reconstruction_policy": reconstruction or "observed_hours_v1",
+    }
+    if general_gpp_policy is not None:
+        coverage_policy["gpp_observation_policy"] = general_gpp_policy
     return ThreeStageObservationContext(
         site=site,
         release_id=config.release_id or root.name,
-        coverage_policy=MappingProxyType({"gpp_min_hours": thresholds["GPP"], "sr_min_hours": thresholds["SR"],
-                                          "gpp_pre_fill_min_hours": pre_fill_min if reconstruction else None,
-                                          "gpp_max_physical_gap_hours": maximum_gap if reconstruction else None,
-                                          "gpp_reconstructed_hours": reconstructed_hours if reconstruction else None,
-                                          "gpp_reconstruction_policy": reconstruction or "observed_hours_v1"}),
+        coverage_policy=MappingProxyType(coverage_policy),
         flux=MappingProxyType(dict(flux)),
         soil_cn=SoilCNContext(
             observed_stocks, depth_fraction, total_bias,

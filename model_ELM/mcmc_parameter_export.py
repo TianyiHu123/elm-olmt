@@ -127,17 +127,57 @@ def export_netcdf(template: Path, destination: Path,
 
 def export(config_path: Path) -> dict[str, Any]:
     config = json.loads(config_path.read_text(encoding="utf-8"))
-    if config.get("schema") != "mcmc-parameter-export-v1":
+    schema = config.get("schema")
+    fixture = schema == "mcmc-parameter-export-v2"
+    if schema not in ("mcmc-parameter-export-v1", "mcmc-parameter-export-v2"):
         raise ValueError("unsupported parameter export configuration")
+    if fixture:
+        from .mcmc_calibration_config import load_config
+        if (set(config) != {"schema", "run_kind", "scientific_configuration",
+                            "scientific_configuration_sha256", "parameter_file",
+                            "parameter_file_sha256", "output_root", "sites"}
+                or config["run_kind"] != "integration_validation_fixture"):
+            raise ValueError("PPE2 fixture export has unsupported fields or run kind")
+        scientific_path = Path(config["scientific_configuration"])
+        if sha256(scientific_path) != config["scientific_configuration_sha256"]:
+            raise ValueError("fixture scientific configuration file identity mismatch")
+        scientific = load_config(scientific_path)
+        if (scientific.get("run_kind") != "integration_validation_fixture"
+                or scientific["_validated_source_sha256"]
+                != config["scientific_configuration_sha256"]
+                or set(config["sites"]) != set(scientific["sites"])):
+            raise ValueError("fixture export sites or scientific configuration differ")
     parameter_file = Path(config["parameter_file"])
     if sha256(parameter_file) != config["parameter_file_sha256"]:
         raise ValueError("OLMT parameter mapping identity mismatch")
+    if fixture and parameter_file.resolve() != (
+            Path(scientific["prior"]["design_root"]) / "NEON_ppe2_vertc_parmfile").resolve():
+        raise ValueError("fixture export does not use authoritative PPE2 parameter list")
     mapping = parameter_mapping(parameter_file)
     output_root = Path(config["output_root"])
+    if fixture and (not output_root.is_absolute() or output_root.exists()
+                    or not output_root.resolve().is_relative_to(
+                        Path(scientific["runtime_root"]).resolve())
+                    or output_root.parent != Path(scientific["runtime_root"]) / "products" / "fixture_parameter_exports"
+                    or not output_root.name.startswith("attempt_")):
+        raise ValueError("fixture export output must be a new approved run-root descendant")
     result: dict[str, Any] = {"schema": "mcmc-parameter-export-manifest-v1", "sites": {}}
+    if fixture:
+        result.update({"run_kind": "integration_validation_fixture",
+                       "scientific_configuration_sha256":
+                       config["scientific_configuration_sha256"],
+                       "usage": "validation_fixture_only_no_optimized_parameter_claim"})
     for site, item in config["sites"].items():
+        if fixture and set(item) != {"candidate_inventory", "candidate_inventory_sha256",
+                                    "candidate_ids", "control_file", "control_file_sha256",
+                                    "selection_rationale"}:
+            raise ValueError(f"fixture export site fields are unsupported: {site}")
         inventory_path = Path(item["candidate_inventory"])
         template = Path(item["control_file"])
+        if fixture and (not template.resolve().is_relative_to(
+                            Path(scientific["prior"]["design_root"]).resolve())
+                        or template.parent.name != site):
+            raise ValueError(f"fixture control template is not site-specific: {site}")
         if sha256(inventory_path) != item["candidate_inventory_sha256"]:
             raise ValueError(f"candidate inventory identity mismatch: {site}")
         if sha256(template) != item["control_file_sha256"]:
@@ -145,6 +185,10 @@ def export(config_path: Path) -> dict[str, Any]:
         inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         if inventory.get("site") != site:
             raise ValueError(f"candidate inventory site mismatch: {site}")
+        if fixture and (inventory.get("run_kind") != "integration_validation_fixture"
+                        or inventory.get("scientific_configuration_sha256")
+                        != config["scientific_configuration_sha256"]):
+            raise ValueError(f"fixture candidate inventory identity mismatch: {site}")
         by_id = {row["candidate_id"]: row for row in inventory["candidates"]}
         candidate_ids = item["candidate_ids"]
         if len(candidate_ids) != 3 or len(set(candidate_ids)) != 3:
@@ -154,14 +198,18 @@ def export(config_path: Path) -> dict[str, Any]:
             raise ValueError(f"invalid physical vectors: {site}")
         site_root = output_root / site
         site_root.mkdir(parents=True, exist_ok=False)
-        table = site_root / "selected_parameters.txt"
+        table = site_root / ("validation_fixture_parameters.txt" if fixture
+                             else "selected_parameters.txt")
         np.savetxt(table, vectors, fmt="%.18e", delimiter=" ")
         if not np.array_equal(np.loadtxt(table, dtype=np.float64), vectors):
             raise RuntimeError(f"OLMT text round-trip mismatch: {site}")
-        netcdf = export_netcdf(template, site_root / "clm_params_opt.nc", vectors[0], mapping)
+        netcdf = export_netcdf(
+            template, site_root / ("clm_params_fixture.nc" if fixture else "clm_params_opt.nc"),
+            vectors[0], mapping)
         site_manifest = {
             "schema": "mcmc-parameter-export-site-v1", "site": site,
-            "source": "PPE1_Iter012_explored_calibration_candidates",
+            "source": ("PPE2_Iter014_integration_validation_fixture"
+                       if fixture else "PPE1_Iter012_explored_calibration_candidates"),
             "candidate_inventory": str(inventory_path),
             "candidate_inventory_sha256": item["candidate_inventory_sha256"],
             "parameter_order": list(PARAMETER_NAMES),
@@ -173,13 +221,33 @@ def export(config_path: Path) -> dict[str, Any]:
             "selection_rationale": item["selection_rationale"],
             "table_sha256": sha256(table), "netcdf": netcdf,
         }
+        if fixture:
+            site_manifest.update({"run_kind": "integration_validation_fixture",
+                                  "scientific_configuration_sha256":
+                                  config["scientific_configuration_sha256"],
+                                  "usage": "validation_fixture_only_no_optimized_parameter_claim"})
         (site_root / "export_manifest.json").write_text(
             json.dumps(site_manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         (site_root / "validation.json").write_text(
-            json.dumps({"result": "pass", "text_round_trip": True, **netcdf},
+            json.dumps({"result": "pass", "text_round_trip": True,
+                        **({"run_kind": "integration_validation_fixture",
+                            "usage": "validation_fixture_only"} if fixture else {}),
+                        **netcdf},
                        indent=2, sort_keys=True) + "\n", encoding="utf-8")
         result["sites"][site] = {"export_manifest_sha256": sha256(site_root / "export_manifest.json"),
                                  "validation_sha256": sha256(site_root / "validation.json")}
     (output_root / "manifest.json").write_text(
         json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if fixture:
+        completion = {
+            "schema": "mcmc-parameter-export-fixture-completion-v1",
+            "run_kind": "integration_validation_fixture",
+            "scientific_configuration_sha256": config["scientific_configuration_sha256"],
+            "site_count": len(config["sites"]),
+            "manifest_sha256": sha256(output_root / "manifest.json"),
+            "source_configuration_sha256": sha256(config_path),
+        }
+        with (output_root / "COMPLETE.json").open("x", encoding="utf-8") as stream:
+            json.dump(completion, stream, indent=2, sort_keys=True)
+            stream.write("\n")
     return result

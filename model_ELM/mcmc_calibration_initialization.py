@@ -32,15 +32,15 @@ def write_npz_exclusive(path: Path, **arrays: np.ndarray) -> None:
 
 def predict_inventory(posterior: ThreeStagePosterior, *, count: int, seed: int,
                       batch_size: int = 16) -> dict[str, np.ndarray]:
-    """Run the frozen surrogate exactly once for each distinct Sobol state."""
-    if count != 2048 or batch_size <= 0 or posterior.prior.prior_id != "ppe1":
-        raise ValueError("unsupported production inventory configuration")
+    """Run the configured surrogate exactly once for each distinct Sobol state."""
+    if type(count) is not int or count < 1 or count & (count - 1) or batch_size <= 0:
+        raise ValueError("Sobol count must be a positive power of two and batch size positive")
     unit = scrambled_sobol_prefix(dimension=18, count=count, seed=seed)
     if len(np.unique(unit, axis=0)) != count:
         raise RuntimeError("scrambled Sobol inventory contains duplicate coordinates")
     physical = np.asarray(posterior.prior.inverse_unit(unit), dtype=np.float64)
     if not np.all(posterior.prior.support_mask(physical)):
-        raise RuntimeError("Sobol inverse map escaped the exact PPE1 prior")
+        raise RuntimeError("Sobol inverse map escaped the configured physical prior")
     gpp = np.empty((count, posterior.gpp_operator.count), dtype=np.float64)
     sr = np.empty((count, posterior.sr_operator.count), dtype=np.float64)
     stocks = np.empty((count, 2), dtype=np.float64)
@@ -86,6 +86,8 @@ def _representatives(unit: np.ndarray, errors: np.ndarray) -> list[int]:
         raise ValueError("invalid estimation-period representative errors")
     ordered = np.lexsort((np.arange(len(errors)), errors))
     eligible = ordered[:len(errors) // 4]
+    if len(eligible) < 8:
+        return []
     chosen = [int(ordered[0])]
     while len(chosen) < 8:
         remaining = eligible[~np.isin(eligible, np.asarray(chosen))]
@@ -103,18 +105,33 @@ def estimate_flux_ar1(*, unit: np.ndarray, predictions: np.ndarray,
     """Select and assess fixed AR(1) using estimation dates only."""
     count = len(observed)
     split = (2 * count) // 3
-    if predictions.shape != (len(unit), count) or split < 4:
-        raise ValueError("insufficient aligned flux observations")
+    if predictions.shape != (len(unit), count) or observation_sigma.shape != (count,) \
+            or days.shape != (count,):
+        raise ValueError("unaligned flux observations or predictions")
     if not np.all(np.diff(days) > 0):
         raise ValueError("flux observation days are not strictly increasing")
+    if count == 0:
+        return {"split_index": 0, "total_observations": 0,
+                "estimation_days": None, "assessment_days": None,
+                "estimation_adjacent_pairs": 0, "assessment_adjacent_pairs": 0,
+                "representatives": [], "state_estimates": [],
+                "median_estimation_rho": None, "qualified": False,
+                "reasons": ["insufficient_estimation_observations"],
+                "assessment": [], "median_assessment_rho": None,
+                "warnings": ["inadequate_later_adjacent_coverage"]}
     sigma = np.sqrt(np.square(observation_sigma) + surrogate_rmse ** 2)
+    if not np.all(np.isfinite(sigma)) or np.any(sigma <= 0):
+        raise ValueError("nonpositive or nonfinite fixed flux uncertainty")
     standardized = (observed[None, :] - predictions) / sigma[None, :]
-    errors = np.sqrt(np.mean(np.square(standardized[:, :split]), axis=1))
-    selected = _representatives(unit, errors)
+    if not np.all(np.isfinite(standardized)):
+        raise ValueError("nonfinite standardized flux residual")
+    errors = (np.sqrt(np.mean(np.square(standardized[:, :split]), axis=1))
+              if split else np.full(len(unit), np.inf))
+    selected = _representatives(unit, errors) if split >= 4 else []
     calendar = np.asarray(days[:split], dtype=np.float64)
     phase = 2.0 * math.pi * np.mod(calendar, 365.0) / 365.0
     design = np.column_stack((np.ones(split), np.sin(phase), np.cos(phase)))
-    harmonic_valid = int(np.linalg.matrix_rank(design)) == 3
+    harmonic_valid = split >= 4 and int(np.linalg.matrix_rank(design)) == 3
     estimates: list[float] = []
     per_state = []
     pair_count = int(np.sum(np.diff(days[:split]) == 1))
@@ -126,16 +143,30 @@ def estimate_flux_ar1(*, unit: np.ndarray, predictions: np.ndarray,
             rho, actual_pairs = _correlation(detrended, days[:split], 1)
         else:
             coefficients = np.full(3, np.nan)
+            detrended = np.asarray([], dtype=np.float64)
             rho, actual_pairs = None, pair_count
         if rho is not None:
             estimates.append(rho)
+        raw_rho, _ = _correlation(residual, days[:split], 1)
         per_state.append({"candidate_id": index, "estimation_rms": float(errors[index]),
                           "mean": float(coefficients[0]) if harmonic_valid else None,
                           "harmonic_sin": float(coefficients[1]) if harmonic_valid else None,
                           "harmonic_cos": float(coefficients[2]) if harmonic_valid else None,
+                          "raw_residual_lag1": raw_rho,
+                          "detrended_residual_lag1": rho,
+                          "raw_residual_bias": float(np.mean(residual)),
+                          "raw_residual_variance": float(np.var(residual)),
+                          "detrended_residual_bias": (float(np.mean(detrended))
+                                                       if harmonic_valid else None),
+                          "detrended_residual_variance": (float(np.var(detrended))
+                                                           if harmonic_valid else None),
                           "lag1": rho, "adjacent_pairs": actual_pairs})
     median = float(np.median(estimates)) if len(estimates) == 8 else None
     reasons = []
+    if split < 4:
+        reasons.append("insufficient_estimation_observations")
+    if len(selected) != 8:
+        reasons.append("fewer_than_eight_estimation_representatives")
     if pair_count < 30:
         reasons.append("fewer_than_30_estimation_adjacent_pairs")
     if not harmonic_valid:
@@ -144,12 +175,24 @@ def estimate_flux_ar1(*, unit: np.ndarray, predictions: np.ndarray,
         reasons.append("median_correlation_outside_qualified_range")
     qualified = not reasons
     later = []
+    later_phase = 2.0 * math.pi * np.mod(np.asarray(days[split:], dtype=np.float64), 365.0) / 365.0
+    later_design = np.column_stack((np.ones(count - split), np.sin(later_phase),
+                                    np.cos(later_phase)))
     for index in selected:
-        residual = standardized[index, split:]
-        rho_lag1, pairs1 = _correlation(residual, days[split:], 1)
-        if qualified and len(residual) > 1:
+        raw_residual = standardized[index, split:]
+        coefficients = np.asarray([
+            per_state[selected.index(index)]["mean"],
+            per_state[selected.index(index)]["harmonic_sin"],
+            per_state[selected.index(index)]["harmonic_cos"],
+        ], dtype=np.float64) if harmonic_valid else None
+        detrended = (raw_residual - later_design @ coefficients
+                     if coefficients is not None else np.asarray([], dtype=np.float64))
+        raw_lag1, pairs1 = _correlation(raw_residual, days[split:], 1)
+        rho_lag1, _ = (_correlation(detrended, days[split:], 1)
+                       if coefficients is not None else (None, pairs1))
+        if qualified and len(detrended) > 1:
             gaps = np.diff(days[split:])
-            innovation = residual[1:] - np.power(median, gaps) * residual[:-1]
+            innovation = detrended[1:] - np.power(median, gaps) * detrended[:-1]
             innovation_days = days[split+1:]
             innovation_lag1, innovation_pairs1 = _correlation(innovation, innovation_days, 1)
             innovation_lag7, innovation_pairs7 = _correlation(innovation, innovation_days, 7)
@@ -158,12 +201,18 @@ def estimate_flux_ar1(*, unit: np.ndarray, predictions: np.ndarray,
             innovation_lag1 = innovation_lag7 = None
             innovation_pairs1 = innovation_pairs7 = 0
         later.append({"candidate_id": index, "lag1": rho_lag1,
+                      "raw_residual_lag1": raw_lag1,
+                      "detrended_residual_lag1": rho_lag1,
                       "adjacent_pairs": pairs1, "innovation_lag1": innovation_lag1,
                       "innovation_lag7": innovation_lag7,
                       "innovation_pairs_lag1": innovation_pairs1,
                       "innovation_pairs_lag7": innovation_pairs7,
-                      "residual_bias": float(np.mean(residual)) if residual.size else None,
-                      "residual_variance": float(np.var(residual)) if residual.size else None,
+                      "residual_bias": float(np.mean(raw_residual)) if raw_residual.size else None,
+                      "residual_variance": float(np.var(raw_residual)) if raw_residual.size else None,
+                      "raw_residual_bias": float(np.mean(raw_residual)) if raw_residual.size else None,
+                      "raw_residual_variance": float(np.var(raw_residual)) if raw_residual.size else None,
+                      "detrended_residual_bias": float(np.mean(detrended)) if detrended.size else None,
+                      "detrended_residual_variance": float(np.var(detrended)) if detrended.size else None,
                       "innovation_bias": float(np.mean(innovation)) if innovation.size else None,
                       "innovation_variance": float(np.var(innovation)) if innovation.size else None})
     later_medians = [row["lag1"] for row in later if row["lag1"] is not None]
@@ -174,7 +223,7 @@ def estimate_flux_ar1(*, unit: np.ndarray, predictions: np.ndarray,
     if qualified and later_median is not None and abs(later_median - median) > 0.20:
         warnings.append("later_correlation_difference_above_0.20")
     return {"split_index": split, "total_observations": count,
-            "estimation_days": [int(days[0]), int(days[split-1])],
+            "estimation_days": [int(days[0]), int(days[split-1])] if split else None,
             "assessment_days": [int(days[split]), int(days[-1])],
             "estimation_adjacent_pairs": pair_count,
             "assessment_adjacent_pairs": int(np.sum(np.diff(days[split:]) == 1)),
@@ -226,18 +275,27 @@ def _rms_to_one(unit: np.ndarray, point: np.ndarray) -> np.ndarray:
 
 def select_pool_and_populations(*, unit: np.ndarray, physical: np.ndarray,
                                 scores: dict[str, np.ndarray], targets: tuple[str, str],
-                                population_seeds: list[int], geometry: Any) -> dict[str, Any]:
-    """Deterministic 640-state pool and six disjoint 64-walker starts."""
+                                population_seeds: list[int], geometry: Any,
+                                walkers: int = 64, anchors_per_target: int = 16,
+                                top_per_target: int = 128, pool_limit: int = 640) -> dict[str, Any]:
+    """Deterministic favorable pool and disjoint configured walker populations."""
     count = len(unit)
-    if count != 2048 or len(physical) != count or len(population_seeds) != 6:
-        raise ValueError("production pool input shape mismatch")
+    population_count = len(population_seeds)
+    effective_top = min(top_per_target, count // 4)
+    if (unit.ndim != 2 or unit.shape[1] != 18 or physical.shape != unit.shape
+            or not 1 <= population_count or walkers < 36
+            or anchors_per_target < 1 or 2 * anchors_per_target > walkers
+            or effective_top < anchors_per_target * population_count
+            or pool_limit < walkers * population_count
+            or count < walkers * population_count):
+        raise ValueError("configured pool/population input shape or capacity mismatch")
     rank = {target: np.lexsort((np.arange(count), -scores[f"{target}_physical"]))
             for target in targets}
     shortlist = set(map(int, rank[targets[0]][:count//4])) | set(map(int, rank[targets[1]][:count//4]))
     pool = []
     used: set[int] = set()
     for target in targets:
-        for index in rank[target][:128]:
+        for index in rank[target][:effective_top]:
             item = int(index)
             if item not in used:
                 pool.append(item)
@@ -249,7 +307,7 @@ def select_pool_and_populations(*, unit: np.ndarray, physical: np.ndarray,
             minimum = np.minimum(minimum, _rms_to_one(unit[remaining], unit[item]))
     else:
         minimum = np.full(len(remaining), np.inf)
-    while len(pool) < min(640, len(shortlist)) and len(remaining):
+    while len(pool) < min(pool_limit, len(shortlist)) and len(remaining):
         order = np.lexsort((remaining, -minimum))
         position = int(order[0])
         chosen = int(remaining[position])
@@ -258,33 +316,33 @@ def select_pool_and_populations(*, unit: np.ndarray, physical: np.ndarray,
         minimum = np.delete(minimum, position)
         if len(remaining):
             minimum = np.minimum(minimum, _rms_to_one(unit[remaining], unit[chosen]))
-    if len(pool) < 384:
-        raise RuntimeError("favorable shortlist cannot supply six disjoint populations")
+    if len(pool) < walkers * population_count:
+        raise RuntimeError("favorable shortlist cannot supply configured disjoint populations")
     pool_members = set(pool)
-    populations: list[list[int]] = [[] for _ in range(6)]
+    populations: list[list[int]] = [[] for _ in range(population_count)]
     global_used: set[int] = set()
     for target in targets:
-        target_added = [0] * 6
+        target_added = [0] * population_count
         ordinal = 0
         for item in rank[target]:
             index = int(item)
             if index not in pool_members or index in global_used:
                 continue
-            population = ordinal % 6
-            if target_added[population] >= 16:
+            population = ordinal % population_count
+            if target_added[population] >= anchors_per_target:
                 break
             populations[population].append(index)
             global_used.add(index)
             target_added[population] += 1
             ordinal += 1
-            if sum(target_added) == 96:
+            if sum(target_added) == anchors_per_target * population_count:
                 break
-        if target_added != [16] * 6:
+        if target_added != [anchors_per_target] * population_count:
             raise RuntimeError("pool cannot supply disjoint target anchors")
-    for population in range(6):
+    for population in range(population_count):
         rng = np.random.default_rng(population_seeds[population])
         tie_order = rng.permutation(np.asarray(pool, dtype=np.int64))
-        while len(populations[population]) < 64:
+        while len(populations[population]) < walkers:
             available = np.asarray([i for i in tie_order if int(i) not in global_used], dtype=np.int64)
             if not len(available):
                 raise RuntimeError("pool cannot supply disjoint diversity walkers")
@@ -299,13 +357,13 @@ def select_pool_and_populations(*, unit: np.ndarray, physical: np.ndarray,
         indices = np.asarray(selected, dtype=np.int64)
         chosen_unit = unit[indices]
         chosen_physical = physical[indices]
-        if len(np.unique(chosen_physical, axis=0)) != 64:
+        if len(np.unique(chosen_physical, axis=0)) != walkers:
             raise RuntimeError("starting population contains duplicate physical states")
         sampler = np.asarray(geometry.physical_to_sampler(chosen_physical), dtype=np.float64)
         centered = chosen_unit - np.mean(chosen_unit, axis=0)
         singular = np.linalg.svd(centered, compute_uv=False)
         separation = np.inf
-        for row in range(63):
+        for row in range(walkers - 1):
             separation = min(separation, float(np.min(_rms_to_one(chosen_unit[row+1:], chosen_unit[row]))))
         if (not np.all(np.isfinite(sampler)) or np.min(np.ptp(chosen_unit, axis=0)) <= 1e-6
                 or singular[-1] / singular[0] <= 1e-6 or separation <= 0

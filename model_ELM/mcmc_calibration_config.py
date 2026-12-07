@@ -1,12 +1,14 @@
-"""Identity-bound configuration for reusable PPE1 three-stage calibration stages.
+"""Identity-bound configuration for reusable three-stage calibration stages.
 
-The loader is site-agnostic.  The current released products themselves restrict
-which site, prior, and release combinations are valid.
+The historical PPE1 schema remains frozen. Generalized scientific settings use
+the validated v2 schema and registered adapter/coordinate implementations.
 """
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
+import subprocess
 from typing import Any
 
 from .mcmc_prior import PPE1
@@ -20,6 +22,10 @@ from .mcmc_three_stage_sampler_geometry import BOUNDARY_COORDINATE_SYSTEM_ID
 
 SCHEMA = "mcmc-calibration-ppe1-production-v1"
 REPO = Path("/xdisk/chopinsong/tianyihu/elm-olmt-mcmc")
+CURRENT_PLAN_SHA256 = "c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8"
+HISTORICAL_PLAN_SHA256 = "73b4771779f0fc8e5c74123aa25c4ff061770b3825f40f9017633e9daeae59f8"
+HISTORICAL_PLAN_COMMIT = "124e8385546530d3a18eca3662c4b9e46db9bed8"
+PLAN_PATH = "development/mcmc_optimization/MCMC_OPTIMIZATION_PLAN.md"
 SOURCE_FILES = {
     "ppe1_parameter_sha256": ("ppe1_root", "NEON_ppe_vertc_parmfile"),
     "ppe1_generator_sha256": ("ppe1_root", "generate_scramble_sobol.py"),
@@ -46,9 +52,26 @@ def _check_hash(path: Path, expected: str, label: str) -> None:
         raise ValueError(f"{label} SHA-256 mismatch: {path}")
 
 
+def _check_legacy_plan_identity(configured_sha256: str) -> None:
+    """Bind the historical schema to its archived plan and approved successor."""
+    if configured_sha256 != HISTORICAL_PLAN_SHA256:
+        _check_hash(REPO / PLAN_PATH, configured_sha256, "campaign plan")
+        return
+    _check_hash(REPO / PLAN_PATH, CURRENT_PLAN_SHA256, "current campaign plan")
+    archived = subprocess.run(
+        ["git", "show", f"{HISTORICAL_PLAN_COMMIT}:{PLAN_PATH}"],
+        cwd=REPO, check=True, capture_output=True,
+    ).stdout
+    if hashlib.sha256(archived).hexdigest() != HISTORICAL_PLAN_SHA256:
+        raise ValueError("historical PPE1 campaign-plan archive identity mismatch")
+
+
 def load_config(path: Path | str) -> dict[str, Any]:
     """Validate frozen release identities before any scientific prediction."""
     config = _read(Path(path))
+    from .mcmc_calibration_config_v2 import SCHEMA as GENERAL_SCHEMA, load_config as load_general
+    if config.get("schema") == GENERAL_SCHEMA:
+        return load_general(path)
     if config.get("schema") != SCHEMA:
         raise ValueError("unsupported calibration configuration schema")
     if config.get("repository_root") != str(REPO) or REPO.resolve() != REPO:
@@ -74,8 +97,7 @@ def load_config(path: Path | str) -> dict[str, Any]:
     indices = config.get("site_indices", {})
     if set(indices) != set(sites) or any(not isinstance(indices[s], int) for s in sites):
         raise ValueError("site-index configuration mismatch")
-    _check_hash(REPO / "development/mcmc_optimization/MCMC_OPTIMIZATION_PLAN.md",
-                config["plan_sha256"], "campaign plan")
+    _check_legacy_plan_identity(config["plan_sha256"])
     scientific_path = REPO / config["scientific_inputs"]
     _check_hash(scientific_path, config["scientific_inputs_sha256"], "scientific inventory")
     scientific = _read(scientific_path)
@@ -107,6 +129,9 @@ def load_config(path: Path | str) -> dict[str, Any]:
 def build_posterior(config: dict[str, Any], site: str,
                     target: FixedLikelihoodTarget | None = None) -> ThreeStagePosterior:
     """Construct the validated target-free forward model and fixed site likelihood."""
+    from .mcmc_calibration_config_v2 import SCHEMA as GENERAL_SCHEMA, build_posterior as build_general
+    if config.get("schema") == GENERAL_SCHEMA:
+        return build_general(config, site, target)
     if site not in config["sites"]:
         raise ValueError("site is not declared in calibration configuration")
     scientific = config["_scientific"]

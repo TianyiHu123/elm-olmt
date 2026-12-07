@@ -1,9 +1,8 @@
 """Versioned physical priors and sampler geometry for 18-parameter MCMC.
 
-The physical-space density is authoritative.  ``sampler_log_density`` adds
-the change-of-variables Jacobian only for samplers operating in transformed
-coordinates.  PPE2 support is implemented for testing but is deliberately
-incompatible with the published PPE1 coupled surrogate.
+The physical-space density is authoritative. ``sampler_log_density`` retains
+the historical PPE1 coordinate only. PPE2 uses the registered conditional
+prior-unit coordinate and a separately bound surrogate release.
 """
 from __future__ import annotations
 
@@ -224,6 +223,10 @@ class Prior18:
         return float(result[0]) if scalar else result
 
     def sampler_log_density(self, sampler: np.ndarray | Sequence[float]) -> np.ndarray | float:
+        if self.prior_id == PPE2:
+            raise ValueError(
+                "PPE2 sampler density requires the registered conditional prior-unit coordinate"
+            )
         coordinate = np.asarray(sampler, dtype=np.float64)
         physical = self.coordinate_transform.sampler_to_physical(coordinate)
         density = self.log_density(physical)

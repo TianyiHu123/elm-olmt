@@ -17,8 +17,11 @@ plt.rcParams.update({"font.size": 10, "axes.spines.top": False,
                      "axes.spines.right": False, "savefig.facecolor": "white"})
 
 
-def _save(fig: Any, path: Path) -> None:
+def _save(fig: Any, path: Path, *, fixture: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if fixture:
+        fig.text(.5, .005, "Integration validation fixture — no production calibration claim",
+                 ha="center", va="bottom", fontsize=8, color="#7a3030")
     fig.savefig(path.with_suffix(".png"), dpi=300, bbox_inches="tight")
     fig.savefig(path.with_suffix(".svg"), bbox_inches="tight")
     plt.close(fig)
@@ -39,22 +42,33 @@ def contiguous_slices(days: np.ndarray) -> list[slice]:
 def plot_gap_safe_flux(axis: Any, *, days: np.ndarray, observed: np.ndarray,
                        sigma: np.ndarray, quantiles: np.ndarray,
                        candidates: list[dict[str, Any]], shown: list[int],
-                       predictions: np.ndarray, winner: int) -> None:
+                       predictions: np.ndarray, winner: int,
+                       envelope_label: str) -> None:
     """Render each candidate with one color across all eligible calendar runs."""
     palette = plt.get_cmap("tab10")
     for segment_number, segment in enumerate(contiguous_slices(days)):
         first = segment_number == 0
-        axis.fill_between(days[segment], quantiles[0][segment], quantiles[2][segment],
-                          color="silver", alpha=.55,
-                          label="PPE1 819 development members, 5–95%" if first else None)
-        axis.fill_between(days[segment], observed[segment]-sigma[segment],
-                          observed[segment]+sigma[segment], color="black", alpha=.12,
-                          label="observation ±1 sigma" if first else None)
-        axis.plot(days[segment], observed[segment], color="black", lw=.8, alpha=.7,
-                  label="eligible NEON observation" if first else None)
+        isolated = segment.stop - segment.start == 1
+        if isolated:
+            axis.vlines(days[segment], quantiles[0][segment], quantiles[2][segment],
+                        color="silver", lw=5, alpha=.55,
+                        label=envelope_label if first else None)
+            axis.errorbar(days[segment], observed[segment], yerr=sigma[segment],
+                          fmt="o", markersize=2.5, color="black", capsize=2,
+                          label="eligible observation ±1 sigma" if first else None)
+        else:
+            axis.fill_between(days[segment], quantiles[0][segment], quantiles[2][segment],
+                              color="silver", alpha=.55,
+                              label=envelope_label if first else None)
+            axis.fill_between(days[segment], observed[segment]-sigma[segment],
+                              observed[segment]+sigma[segment], color="black", alpha=.12,
+                              label="observation ±1 sigma" if first else None)
+            axis.plot(days[segment], observed[segment], color="black", lw=.8, alpha=.7,
+                      label="eligible observation" if first else None)
         for color_index, index in enumerate(shown):
             candidate_id = candidates[index]["candidate_id"]
             axis.plot(days[segment], predictions[index, segment], lw=.8,
+                      marker="o" if isolated else None, markersize=3,
                       color=palette(color_index % 10), gid=f"candidate:{candidate_id}",
                       label=(f"{candidate_id} "
                              f"({'balanced' if index == winner else 'medoid'})") if first else None)
@@ -83,16 +97,17 @@ def _family_legend(axis: Any, families: dict[str, Any]) -> None:
         axis.legend(handles=handles, fontsize=7, loc="best")
 
 
-def figure_framework(output: Path) -> None:
+def figure_framework(output: Path, *, sobol_count: int, population_count: int,
+                     release_label: str, fixture: bool = False) -> None:
     fig, ax = plt.subplots(figsize=(12, 3.5))
     ax.set_xlim(0, 10)
     ax.set_ylim(0, 3)
     ax.axis("off")
     boxes = [
-        (0.1, "PPE1 Sobol\n2,048/site"),
+        (0.1, f"Fresh {release_label} Sobol\n{sobol_count:,}/site"),
         (2.1, "Cached coupled\nsurrogate predictions"),
         (4.1, "Estimate fixed AR(1)\nand freeze L1/W8"),
-        (6.1, "Six matched M3\npopulations/target"),
+        (6.1, f"{population_count} M3\npopulations/target"),
         (8.1, "Balanced candidates\nand scientific figures"),
     ]
     for x, label in boxes:
@@ -103,7 +118,7 @@ def figure_framework(output: Path) -> None:
                     arrowprops={"arrowstyle": "->", "lw": 2, "color": "#22577a"})
     ax.text(5, .3, "Each site has its own immutable targets, chains and candidate set; L0 is the recorded fallback.",
             ha="center", fontsize=9)
-    _save(fig, output / "F01_framework")
+    _save(fig, output / "F01_framework", fixture=fixture)
 
 
 def plot_site(*, site: str, output: Path, posterior: Any,
@@ -111,7 +126,8 @@ def plot_site(*, site: str, output: Path, posterior: Any,
               predictions: dict[str, np.ndarray], metrics: dict[str, np.ndarray],
               families: dict[str, Any], selection: dict[str, Any],
               ranges: dict[str, Any], envelope: dict[str, Any],
-              route: dict[str, Any], sobol: dict[str, np.ndarray]) -> None:
+              route: dict[str, Any], sobol: dict[str, np.ndarray],
+              fixture: bool = False) -> None:
     """Render F02/F03/F04/F05/F08/F09/F10 per site."""
     count = len(candidates)
     colors, _ = _family_colors(families, count)
@@ -133,7 +149,8 @@ def plot_site(*, site: str, output: Path, posterior: Any,
             raise ValueError("F02 observation uncertainty shape mismatch")
         plot_gap_safe_flux(axis, days=np.asarray(days), observed=operator.observed,
                            sigma=sigma, quantiles=quantiles, candidates=candidates,
-                           shown=shown, predictions=predictions[variable], winner=winner)
+                           shown=shown, predictions=predictions[variable], winner=winner,
+                           envelope_label=envelope["label"])
         axis.set(ylabel=f"{variable.upper()} ({unit})",
                  xlabel="No-leap calendar day since 2018-01-01")
         axis.legend(fontsize=7, ncol=2)
@@ -149,7 +166,7 @@ def plot_site(*, site: str, output: Path, posterior: Any,
                 ylabel="Depth-adjusted stock", yscale="log")
     axes[2].legend(fontsize=7, ncol=3)
     fig.suptitle(f"F02 {site}: observation-aligned predictions; lines break at missing days", fontsize=13)
-    _save(fig, output / f"F02_{site}_predictions")
+    _save(fig, output / f"F02_{site}_predictions", fixture=fixture)
     # F03: four-error trade-offs and Pareto.
     err = metrics["errors"]
     pareto = np.asarray(selection["site_pareto_mask"], dtype=bool)
@@ -167,7 +184,7 @@ def plot_site(*, site: str, output: Path, posterior: Any,
         axis.set(xlabel=xlabel, ylabel=ylabel)
         axis.legend(fontsize=7)
     fig.suptitle(f"F03 {site}: common four-error trade-offs", fontsize=13)
-    _save(fig, output / f"F03_{site}_tradeoffs")
+    _save(fig, output / f"F03_{site}_tradeoffs", fixture=fixture)
     # F04: PCA, family diagnostic and target composition.
     unit = np.asarray([row["unit"] for row in candidates], dtype=float)
     pca = PCA(n_components=2).fit_transform(unit)
@@ -188,7 +205,7 @@ def plot_site(*, site: str, output: Path, posterior: Any,
     axes[2].set(xlabel="Originating target", ylabel="Candidate origin rows",
                 title="Run-balanced target composition")
     fig.suptitle(f"F04 {site}: parameter-space structure", fontsize=13)
-    _save(fig, output / f"F04_{site}_families")
+    _save(fig, output / f"F04_{site}_families", fixture=fixture)
     # F05: all 18 prior-unit fingerprints.
     fig, axis = plt.subplots(figsize=(13, 6), constrained_layout=True)
     for family in families["families"]:
@@ -200,11 +217,11 @@ def plot_site(*, site: str, output: Path, posterior: Any,
     for index, row in zip(shown, selected_unit):
         axis.plot(range(18), row, alpha=.35, lw=.8, label=f"{candidates[index]['candidate_id']} actual")
     axis.set(xticks=range(18), xticklabels=ranges["parameter_names"],
-             ylim=(0, 1), xlabel="PPE1 parameter", ylabel="Prior-unit coordinate")
+             ylim=(0, 1), xlabel="Physical parameter", ylabel="Prior-unit coordinate")
     axis.tick_params(axis="x", rotation=65)
     axis.legend(fontsize=7, ncol=2)
     fig.suptitle(f"F05 {site}: family fingerprints and actual representatives")
-    _save(fig, output / f"F05_{site}_fingerprints")
+    _save(fig, output / f"F05_{site}_fingerprints", fixture=fixture)
     # F08: named compensation groups, rates on physical log axes.
     names = ranges["parameter_names"]
     physical = np.asarray([row["physical"] for row in candidates], dtype=float)
@@ -239,7 +256,7 @@ def plot_site(*, site: str, output: Path, posterior: Any,
         _family_legend(axes[0], families)
         label = group_number if group_number <= 3 else f"4, {pairs[0][0]}"
         fig.suptitle(f"F08 {site}: compensation group {label} (descriptive)")
-        _save(fig, output / f"F08_{site}_group_{group_number}")
+        _save(fig, output / f"F08_{site}_group_{group_number}", fixture=fixture)
     # F09: joint stocks, ratio and covariance decomposition.
     stock = predictions["stocks_depth"]
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), constrained_layout=True)
@@ -259,7 +276,7 @@ def plot_site(*, site: str, output: Path, posterior: Any,
     axes[2].set(xlabel="Common-mode Mahalanobis contribution",
                 ylabel="Conditional contrast contribution")
     fig.suptitle(f"F09 {site}: C/N stoichiometry; observed C:N={float(metrics['observed_cn_ratio']):.2f}")
-    _save(fig, output / f"F09_{site}_stoichiometry")
+    _save(fig, output / f"F09_{site}_stoichiometry", fixture=fixture)
     # F10: estimation and assessment residual-dependence diagnostics.
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), constrained_layout=True)
     for axis, variable in zip(axes, ("gpp", "sr")):
@@ -281,15 +298,19 @@ def plot_site(*, site: str, output: Path, posterior: Any,
                  ylabel="Actual adjacent-day Pearson lag-one", title=variable.upper())
         axis.legend(fontsize=7)
     fig.suptitle(f"F10 {site}: fixed AR(1) estimation and temporal assessment")
-    _save(fig, output / f"F10_{site}_temporal")
+    _save(fig, output / f"F10_{site}_temporal", fixture=fixture)
 
 
 def plot_cross_site(*, output: Path, sites: list[str],
                     site_products: dict[str, dict[str, Any]],
                     transfer: list[dict[str, Any]],
-                    performance: dict[str, dict[str, Any]]) -> None:
+                    performance: dict[str, dict[str, Any]],
+                    sobol_count: int = 2048, population_count: int = 6,
+                    release_label: str = "PPE1", fixture: bool = False) -> None:
     """Render F01/F06/F07/F11 after both site products are complete."""
-    figure_framework(output)
+    figure_framework(output, sobol_count=sobol_count,
+                     population_count=population_count, release_label=release_label,
+                     fixture=fixture)
     # F06: prior/explored/selected range restriction across sites.
     fig, axes = plt.subplots(len(sites), 1, figsize=(13, 4*len(sites)), constrained_layout=True)
     axes = np.atleast_1d(axes)
@@ -316,7 +337,7 @@ def plot_cross_site(*, output: Path, sites: list[str],
         axis.tick_params(axis="x", rotation=65)
         axis.legend(fontsize=8, ncol=3)
     fig.suptitle("F06: Sobol, explored, best-20%-balance ranges and selected vectors")
-    _save(fig, output / "F06_parameter_ranges")
+    _save(fig, output / "F06_parameter_ranges", fixture=fixture)
     # F07: cross-site receiving errors beside local balance reference.
     fig, axes = plt.subplots(1, len(sites), figsize=(6*len(sites), 4.5), constrained_layout=True)
     axes = np.atleast_1d(axes)
@@ -336,7 +357,7 @@ def plot_cross_site(*, output: Path, sites: list[str],
                  title=f"Receiving site {receiving}")
         fig.colorbar(image, ax=axis, label="Common standardized error")
     fig.suptitle("F07: available cross-site transfer versus local fit")
-    _save(fig, output / "F07_transferability")
+    _save(fig, output / "F07_transferability", fixture=fixture)
     # F11: chain movement, terminal cross-population spread and measured threading.
     fig, axes = plt.subplots(3, len(sites), figsize=(6*len(sites), 11), constrained_layout=True)
     if len(sites) == 1:
@@ -360,10 +381,16 @@ def plot_cross_site(*, output: Path, sites: list[str],
         axes[1, column].set(xlabel="Starting population", ylabel="Terminal-half target score minus own-target median",
                             title=f"{site} cross-population comparison")
         axes[1, column].legend(fontsize=7)
-        times = performance[site]["median_end_to_end_seconds"]
+        timing = performance[site]
+        if "median_end_to_end_seconds" in timing:
+            times = timing["median_end_to_end_seconds"]
+            timing_label = "Median paired eight-step sampler seconds"
+        else:
+            times = timing["median_warm_prediction_seconds"]
+            timing_label = "Median warm 16-member prediction seconds"
         axes[2, column].bar([int(key) for key in times], list(times.values()))
         axes[2, column].set(xlabel="Numerical-library threads (4 CPUs allocated)",
-                            ylabel="Median paired eight-step sampler seconds",
+                            ylabel=timing_label,
                             title=f"{site} measured threading")
     fig.suptitle("F11: movement, convergence limitations and preflight efficiency")
-    _save(fig, output / "F11_chain_health_threading")
+    _save(fig, output / "F11_chain_health_threading", fixture=fixture)

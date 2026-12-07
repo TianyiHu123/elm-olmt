@@ -35,16 +35,459 @@
   reconciliation, and one scoped local no-push amendment commit. Resulting plan SHA-256 is
   `c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8`;
   workflow SHA-256 is `5d55cbfd76aeee00d36f5e98629a2f41815c84ed324f8de41ecb3bc8b7547b10`.
-  This amendment does not authorize Iter014 initialization, repository Python, branch merge,
-  output-root creation, scheduler operations, observation publication, runtime retries, or
-  an Iter014 closeout commit. The next action is one consolidated Iter014 runtime approval package.
+  This amendment alone did not authorize Iter014 runtime work; the subsequent
+  consolidated Iter014 contract was separately approved and executed.
 
 ## Live State
 
-- Current status: `closed`.
-- Current phase: `closed` for Iter013; prospective Iter014 is `ready_for_kickoff_approval` and
-  remains uninitialized.
-- Active iteration: none. Active Slurm job: none. Last completed iteration: `iter013`.
+- Current status: `closed`; last completed iteration: `iter014`; phase `closed`
+  at `2026-12-06T21:55:03-07:00`
+  under the 2026-12-06 approved consolidated Iter014 runtime contract.
+  These are staged final-state fields, effective only after four-record validation,
+  independent closeout review and verification of the authorized local commit.
+  [Authoritative iteration report](../iterations/iter014.md),
+  [compact summary](../summaries/iter014/summary.md) and
+  [integration validation report](../summaries/iter014/PPE2_INTEGRATION_VALIDATION.md)
+  record the decision. Iter013 remains closed.
+- Acceptance `pass_with_scientific_limits`; decision
+  `ppe2_four_site_calibration_framework_integrated_and_validated`. Plan SHA-256
+  `c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8`,
+  aligned, deviation none. Observation release_0003 manifest SHA-256
+  `599b3151e07e8904d3dcdeed698be559186011d97d005772b2f7e5f979474f60`
+  is immutable and validated;
+  PPE1 regression and four-site PPE2 integration gates passed. SOAP's DT-only
+  10% observational-error fallback is heuristic; thread4/chunk16 is the
+  accepted numerical setting; eight-step chains provide no convergence claim.
+- Active Slurm job: none. All **19/21** submitted Iter014 jobs have terminal
+  accounting, complete 19-file terminal manifest SHA-256
+  `5cbf5d8338887835e750fe98b51ed772840df0538c1bb1289d25a0fe0913029d`.
+  Shared retries used **8/10**; nonproposal surrogate vectors **13,524/30,000**;
+  M3 fixture proposals **16,384/32,768**; production proposals and ELM runs zero.
+  Final integrity SHA-256 `95643bb783b1a6c8732ea262be07cc0de0289c41c99925a18d367af407f3c274`
+  passed independent result review SHA-256
+  `376609b40d0a9b0b8aaa418474d48198206974ff773af2fecdbb8dfde87696c4`.
+- Static four-record validator SHA-256
+  `c7f29b6b70405f7cff5c01524a35e60f71d54fdb9238de4497aa01490d3a8cb0`
+  passed `ITER014_FOUR_RECORD_VALIDATE_PASS jobs=19 rows=129 figures=60 exports=4`;
+  exact command/output record SHA-256
+  `d7312e0f20b2d0a18819ac4547470f525af29df522698a36651ad2063fb267f4`.
+- Independent closeout-record re-review passed after correction of the
+  complete planning-only proposal, record SHA-256
+  `27006da6e3a83dd497fe7752ecc51dae5d4f628fb0213ac43c6a1afd9b92e7b5`.
+  The scoped local no-push commit remains the final lifecycle gate.
+### Next planning-only proposal — Iter015
+
+- **Identity and alignment:** propose `iter015`, work type
+  `production calibration | sampling | scientific assessment`, under campaign
+  plan SHA-256 `c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8`,
+  aligned with no proposed deviation. The objective is independent four-site
+  PPE2 production calibration and an evidence-based assessment of candidate
+  quality, family qualification and convergence. Iter014 establishes validated
+  integration, not production inference.
+- **Frozen scientific dependencies:** use the 18-parameter PPE2 prior and seven
+  authoritative design hashes in `model_ELM/mcmc_prior.py`; selected source
+  `502c362de12b110fb51e297d208e5cea483d3437`; PPE2 surrogate
+  `release_0001` manifest
+  `be9950efeb8644e2226df23be3c3fecb656880e40bafc3a11deac63628acc3ff`,
+  catalog `fb46b29747343fc96044edb384a0361656ea8ac2d1cb5000d9973d12211103d3`,
+  snapshot `469bd37871f1ba88bf74b7fd670291c8645548b1cbec550017d63f339cbcd334`
+  and split `27ac2e43bc531b73359233a56c5cc57a139531626db17f2b3247c50381216936`.
+  Retain Iter023 uncertainty handoff
+  `d21b5b73a25d8af788d895960900fdabdf8577a851bdc473606bd57917c86178`,
+  immutable observation `release_0003` manifest
+  `599b3151e07e8904d3dcdeed698be559186011d97d005772b2f7e5f979474f60`,
+  its four-site PPE2 uncertainty/depth products, and
+  `ppe2_prior_unit_logit_boundary_v1` policy SHA-256
+  `eed030f78d57c6ee35def17c7e9d117a226cb529f90a2c33bd67f29c9dbd8d88`.
+  The reviewed Iter014 four-site configuration example SHA-256
+  `20732191447c8a39a42313d6c9df6d7f22dacd0fd36dd5604bcc07edec9a4982`
+  is the dependency inventory, not a production runtime configuration.
+- **Site and time scope:** ABBY/JERC/OSBS/SOAP retain separate 18-parameter
+  calibrations, site indices 0/1/2/3, no-leap origin
+  `2018-01-01 00:00:00`, window `[720,61320)`, 720 antecedent hours,
+  site-specific GPP/SR masks, daily flux likelihoods, C/N CV 0.30,
+  L1 with qualified AR(1) or explicit L0 fallback, and W8. Retain the SOAP
+  DT-only 10%/0.05 observation-error policy and the approved depth/fixed-test
+  independence caveat. Use four numerical-library threads and member chunk
+  16. No ELM run, surrogate retraining, new observation release, protected-test
+  uncertainty estimate or historical-product modification is proposed.
+- **Tentative finite work:** propose 4,096 new Sobol candidates/site (16,384
+  total), six independent 64-walker populations/site, two actual targets/site
+  and 2,048 M3 steps/chain: 48 chains and 6,291,456 planned proposals.
+  Propose at most 60,000 nonproposal physical-vector evaluations, including
+  Sobol, preflight, post-processing, transfer and any retries; at most
+  12,582,912 proposals including one equal-size retry allowance. Preserve
+  exact checkpoint/restart identities and separate target scores. Production
+  candidate selection, parameter export and posterior claims depend on the
+  existing scientific gates; no minimum result is assumed.
+- **Tentative HPC and storage:** use Puma worktree
+  `/xdisk/chopinsong/tianyihu/elm-olmt-mcmc`, profile
+  `development/hpc/puma_mcmc_worktree.md`, environment `OLMT_puma`,
+  `standard`/`chopinsong`/`qual_qos_chopinsong`. Propose root
+  `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter015_ppe2_four_site_production_calibration`
+  and a 32 GiB apparent-size cap, including failures; verify root absence,
+  storage headroom, allocation expiry and entitlement at kickoff. Propose
+  four CPUs/task and CPU-derived 20 GB, no explicit memory directive:
+  four-leaf preflight (2 h/leaf), four-leaf initialization (4 h/leaf),
+  48-leaf production array (24 h/leaf, at most four concurrent),
+  four-leaf post-processing (8 h/leaf), synthesis (4 h) and final validator
+  (2 h). These six planned submissions plus six shared retry submissions
+  would cap sbatch invocations at 12.
+- **Tentative execution and decision gates:** require a fresh read-only
+  bootstrap, exact submitted-source/configuration hashes, independent
+  preflight/package/science/product/closeout reviews, compute-node numerical
+  parity and exact restart, valid geometry and likelihood components, finite
+  counters and storage, five-minute job monitoring, complete terminal
+  parent/leaf/batch/extern accounting, and the existing six-population family
+  and candidate-selection methodology. Evaluate convergence and posterior
+  support from actual production chains; release calibration candidates only
+  at the strength supported by those gates. A failed required gate prevents
+  a production-readiness claim. Proposed retries cover only unchanged-scope
+  infrastructure or independently reviewed contract-preserving technical
+  corrections, each consuming one of the six shared slots. Proposed
+  cancellation is limited to exact recorded Iter015 job scopes for verified
+  identity mismatch, duplicate execution, unauthorized scope or imminent
+  cap violation; unknown state alone is not a cancellation reason.
+- **Evidence and authority boundary:** propose an Iter015 report, one registry
+  row, cumulative summary, handoff, hashed external artifacts, independent
+  four-record validation and at most one scoped local no-push closeout commit.
+  Stop at any scientific, resource or authorization limit and classify the
+  result. This proposal grants no initialization, repository Python,
+  scheduler, retry, cancellation, publication, commit, push, ELM or production
+  sampling authority. A complete Iter015 kickoff package and fresh user
+  approval are required first.
+- Planned final read-only integrity job **24980935** was submitted once after
+  independent exact-package review; four CPUs, CPU-derived 20 GB, two hours,
+  standard/chopinsong/qual_qos_chopinsong. All three parent/batch/extern rows
+  are terminal `COMPLETED 0:0`, accounting SHA-256
+  `4874d244dc987f6a8c93ea947c901542ce3585f21921ea61d0d4de7f92f9bb28`.
+  Source/package SHA-256
+  `97ded431910220ff8ce537beef49791ce3a8d70b41b8894c6667a4ce633154a5`
+  / `4955b2b0a501e04285bceb528e14fc0a79e6912e7a4198133e12f5b8b787d9a8`;
+  independent package-review SHA-256
+  `5ce83af50a8a158f008416b075412831d44f6a9d57bfc3866424e79d2dd0e791`.
+  Exact job ID, command, resources and logs are recorded at
+  `accounting/final_integrity_001_submission.txt`. Output SHA-256
+  `95643bb783b1a6c8732ea262be07cc0de0289c41c99925a18d367af407f3c274`;
+  independent read-only result review `pass` SHA-256
+  `376609b40d0a9b0b8aaa418474d48198206974ff773af2fecdbb8dfde87696c4`.
+- Planned synthesis and four-site fixture-export job **24980889** was
+  submitted once after independent exact-package review; four CPUs,
+  CPU-derived 20 GB, two hours, standard/chopinsong/qual_qos_chopinsong.
+  All three parent/batch/extern rows are terminal `COMPLETED 0:0`, accounting
+  SHA-256 `a9be47b76c871533daeec52618bf368a22667f62762ab5a604a3c1bb65dbca96`.
+  Source/package SHA-256 `09bda8097f244f27f343dfaf04c4a7b379f43c6ec6c292ce6f37e76689163850`
+  / `6540247f11d667c36421ba65f355100c684abd8555666faf7ea5eb087b3c3406`;
+  independent package review SHA-256
+  `a8f8c756250728dbe7a37c56a274a8f8013ad69dd62feff4a52d5a45e7c80516`.
+  Exact job ID, command, resources and logs are recorded at
+  `accounting/synthesis_001_submission.txt`. All 36 directed cross-site
+  fixture evaluations, 60 F01–F11 figure pairs and four site-specific
+  three-row text/NetCDF fixture exports passed. Output/log manifests SHA-256
+  `92209e25ba83d5df057feec441c86c48f5651be76834668fcff80503c6914767`
+  / `ac83b759d84c4a9962552133af1695010a2c47d4b5bf5c9c6ab528be7379e41d`;
+  aggregate SHA-256 `05a373d6070ca56e4fce440c79ac45f8304e7d0dc316bc2f47010a6577c97427`.
+  Independent read-only result review `pass` SHA-256
+  `8ad8fe1e012d9bb473f6f21fab77227c322122fbfae619d7da9984a116150d6d`.
+  Current counters: **18/21 submissions, 8/10 shared retries, 13,524/30,000
+  nonproposal vectors, 16,384/32,768 fixture proposals**. No active
+  Iter014 job. Final integrity requires its own reviewed exact package.
+- Planned four-site post-processing array **24980835** was submitted once
+  after independent exact-package review; four leaves `0-3%4`, four CPUs
+  and CPU-derived 20 GB per leaf, four hours/leaf,
+  standard/chopinsong/qual_qos_chopinsong. All 12 leaf/batch/extern rows are
+  terminal `COMPLETED 0:0`, accounting SHA-256
+  `6e8a9f97e0e276913f731e08fd149667413efe7761bbbf57c831fd1092c70246`.
+  Source/package SHA-256
+  `b8893a45080bc92ad742b3eb22b9c9336dbb899600a972640fd2a024d6e9f8c8`
+  / `f8425eb386e037f9ea2f5c92dca4fa19ebc12f4dbab5eeb341008b1609bb7ddd`;
+  package review SHA-256 `6d43581779efea9fc52c7787d0148d044dca168462d824f8fdfe70473af83def`.
+  Exact job ID, command, resources and log paths are recorded at
+  `accounting/postprocess_001_submission.txt`. Four site products contain
+  4,352 retained origins and 2,344 unique reevaluated vectors; all four
+  two-population family assessments are `not_assessable`. Output/synthetic/log
+  manifest SHA-256 `0713ccfa332ad5d4383bdf062c00a29919c6ba83e7e5127b5b9015340ef4a8ce`
+  / `80f5d09819fa75c61be0b24ba0d0df4d6afe2535deb858954b3e335eedb65e5c`
+  / `51eebbec76eaa55b999fa9a0fde0ee70426d5db4aa5d7415c9d3d3be689973f0`;
+  aggregate SHA-256 `5569749c4a42025a52a288638e924d3be544509edb584c95894a2098f8e3c030`.
+  Independent read-only result review `pass` SHA-256
+  `31d1a5e5f877a072e2f02a730e4f65b83c88a14be807e1cef3e435fd8d85a973`.
+  Current counters: **17/21 submissions, 8/10 shared retries, 13,488/30,000
+  nonproposal vectors, 16,384/32,768 fixture proposals**. No active
+  Iter014 job. Synthesis/export requires its own reviewed exact package.
+- Planned M3/restart fixture array **24980725** was submitted once after exact
+  package review; four leaves `0-3%4`, standard/chopinsong/qual_qos_chopinsong,
+  four CPUs and CPU-derived 20 GB per leaf, six hours/leaf. All 12 leaf,
+  batch and extern rows are terminal `COMPLETED 0:0`, accounting SHA-256
+  `2b79e56cbcbb05884c796242d0e3843bbfec8787a078dd95810501214ace2e6e`.
+  Reviewed package
+  source/package SHA-256 `4a11e3762632126be1effc84ef608b27bbbe8186e72540e8bb5ddb47d2f2c8f3`
+  / `39855f63a6a0c24a2270d1691ccaca6ab3bba70c107a430178e22cd51a1d94ac`;
+  independent read-only package-review SHA-256
+  `8ecacf7c3fba1a6a8673844f065afee385d1c00d29aaea020d66a7bc6c346dc7`.
+  Exact job ID, command, resources and log paths are at
+  `accounting/m3_fixture_001_submission.txt`. All 16 site/target/population
+  fixtures passed exact eight-step versus four-plus-four restart, all eight
+  incompatible restart identity rejections, finite-state and movement gates.
+  Output/log manifests SHA-256 `970d6171df5585dee5c1262b1946eaf67c4b18055ab8fd56d0329a8c72679cfb`
+  / `bb675a8057e194270c77803a0ba19caa23c9af271ea80f1c72bb9d114693afc9`;
+  aggregate SHA-256 `a28950bad2e5f41dc97080cf0d46fa17654627e33552cc0731736e4c6c550be6`.
+  Independent read-only result review `pass` SHA-256
+  `b7227327d6c9ce570c6b65a843f15d51d14e8aadd7eea70b07a90f42b8aba181`.
+  Current counters: **16/21 submissions, 8/10 shared retries, 11,144/30,000
+  nonproposal vectors, 16,384/32,768 fixture proposals**. No active Iter014
+  job. Short fixture chains provide no convergence evidence. Post-processing
+  requires its own reviewed exact package and live pre-submit gates.
+- Four-site initialization array **24980696** is terminal and passed:
+  all four leaves, batch and extern steps `COMPLETED 0:0`; 12-row accounting
+  SHA-256 `cf38a368b2479568c3f3166ec5f01e9fd6d586e30d58b0e908fbf0bb10f7b92c`.
+  Every site has 1,024 fresh Sobol physical vectors and two disjoint 64-walker
+  populations passing recorded geometry gates. Pool sizes ABBY/JERC/OSBS/SOAP
+  are 500/291/296/380; actual routes are L1/W8 at all sites. SOAP's later
+  GPP adjacent-coverage warning remains diagnostic under the approved
+  estimation-only qualification rule. Output/log manifests cover 32/8 files,
+  SHA-256 `95b30ec210bd85e2cac9a5204e50d53ad1d3b945e7505155faa2570e143061a2`
+  / `0328d08bce3193bbe10d43cdcb56d0ef06762d820967628bae1bfbd24d02e12d`.
+  Independent read-only result review `pass` SHA-256
+  `acc889c34bc1886743450b19d1c683d141c5e2281dca77ebb36764156f7fef55`.
+  Current counters: **15/21 submissions, 8/10 shared retries,
+  9,096/30,000 nonproposal vectors, 0/32,768 fixture proposals**. No active
+  Iter014 job. M3 fixtures require an independently reviewed exact package
+  and live pre-submit gates.
+- Four-site PPE2 preflight retry array **24980654** is terminal and passed
+  under the separately approved `four_thread_scientific_acceptance_v1` policy:
+  all four leaves, batch and extern steps `COMPLETED 0:0`; exact 12-row
+  accounting SHA-256 `54155b1d996a340809664dc380a7eab4403c5b7d3ba5625f300aaaefdbf6cf95`.
+  All four site aggregates report `pass`, with chunk 16 and four-thread
+  direct-source, chunk, score, component, observation loader and replay gates
+  unchanged. One-/two-thread GPP and target differences remain measured
+  diagnostics, with no cross-thread parity claim. Output/log hash manifests
+  cover 32/8 files, SHA-256 `b2489f39109b0c2136388ee36cc1bfffc8f9d2306c4b06bb05fd576d67ec2ffe`
+  / `5f518d07862b7a300013c7a22b58756281699387ae994a84b827e1a7466e0f63`.
+  Independent read-only result review `pass_with_thread_sensitivity_limit`
+  SHA-256 `3a687e7b30d137dd17a3289af0db604a0f5384a26f90d98d6f6bddac730c7ef8`.
+  Current counters: **14/21 submissions, 8/10 shared retries,
+  5,000/30,000 nonproposal vectors, 0/32,768 fixture proposals**. No active
+  Iter014 job. Initialization requires its own reviewed exact package and live
+  pre-submit gates.
+- 2026-12-06 user reply `A` separately authorized the narrow Iter014 scientific
+  acceptance revision: four numerical-library threads are the scientific
+  setting with `member_chunk=16`; one- and two-thread comparisons are retained
+  as measured performance/thread-sensitivity diagnostics. All existing
+  four-thread direct-source, chunk, score, component, replay, restart and
+  likelihood tolerances remain unchanged. This authorization does not permit
+  weaker gates, changed scientific dependencies or extra runtime budgets.
+  The next action is independent review and one exact-package preflight retry;
+  dependent initialization/M3 jobs still require a passing preflight.
+- 2026-12-06 continuation checkpoint: the primary agent is preparing WU4 reusable
+  fixture integration source while the PPE2 cross-thread scientific decision is
+  pending. Static AST parsing and `git diff --check` passed for the changed
+  calibration modules; no WU4 repository Python or compute-node execution has
+  occurred. Post-processing now binds the frozen Sobol cache and completed chain
+  files before candidate re-evaluation, stages each site product by attempt and
+  publishes its product directory only after completion. Synthesis validates
+  each site product/config identity and the accepted preflight before any
+  transfer evaluation, and writes an attempt-scoped completion package.
+  M3 fixture reports now include measured proposal walltime. Independent read-only
+  static review identified and rechecked these concrete corrections. These
+  source changes remain unreviewed as an exact submitted compute package; they
+  do not satisfy the outstanding numerical gate or authorize a dependent job.
+- Active iteration: `iter014`. No active Iter014 Slurm job. Corrected preflight
+  array **24980479** is terminal: four leaves and batch steps `FAILED 1:0`,
+  four extern steps `COMPLETED 0:0`. Exact 12-row terminal accounting at
+  `accounting/ppe2_preflight_002_terminal.psv` SHA-256
+  `d360f6f7f60579e21c34a90930f21ce1a20ee7be8fe2ba0b4cb3c01ea9337c7b`.
+  All four sites passed old→new→old observation loading and each of the
+  one-, two- and four-thread probes. The four-thread probe checked adapter
+  chunks 16/1/2/4; the one- and two-thread probes checked chunk 16. Each
+  passed direct selected-source chunk-1, 16-versus-2 companion-batch and matched
+  coordinate checks. Each leaf failed the final cross-thread raw-GPP parity
+  comparison at the unchanged `1e-5+1e-10*abs(reference)` gate. Read-only
+  inspection of the saved reference arrays measured 1-versus-4-thread maximum
+  raw-GPP differences ABBY `1.068115234375e-4`, JERC
+  `1.7547607421875e-4`, OSBS `1.41143798828125e-4`, SOAP
+  `2.2029876708984375e-4`; maximum L0 component differences are
+  `1.3667740768141812e-4`, `5.1149345381418243e-5`,
+  `1.6708231123629957e-4`, `3.6089915374759585e-4` respectively.
+  Saved inspector/result evidence is at `validation/ppe2_preflight_002_saved_*`;
+  independent read-only result review passed evidence integrity and classified
+  the scientific gate failed at `reviews/ppe2_preflight_002_result_review.json`
+  SHA-256 `7f2bb179ca56f789d14848f459710a7cadcf7a0385ba1f410aee3a18639181f6`.
+  The scoped 28-output hash manifest SHA-256 is
+  `a92fd536d34d0dddcb82660de766dcf34aff1e60e59fdc4fe8392ceffd8327e1`.
+  All 12 probes completed their exact
+  100/100/244 vector scope, so counters are **13/21 submissions, 7/10 shared
+  retries, 3,224/30,000 nonproposal vectors, 0/32,768 proposals**. Do not
+  submit initialization or fixtures while cross-thread parity fails. The
+  selected released chunk-1 source is thread-sensitive under this full-window
+  workload, so the conflict between direct-source and cross-thread gates needs
+  independent classification and a concrete next decision.
+- Previous active-job checkpoint: user direction on 2026-12-06 retained PPE2
+  `member_chunk=16`, four-thread validation sampling and all existing numerical
+  tolerances, and authorized correction of inference. Registered adapter
+  `general-coupled-canonical-member-batch-v1` keeps the selected release source
+  byte-identifiable and the outer 16-member feature chunk, while calling the
+  unchanged GPP/SR predictors one member at a time for a fixed model-call row
+  shape. Corrected four-site preflight array **24980479**, leaves `0-3%4`
+  (ABBY/JERC/OSBS/SOAP), was initially `PENDING Priority`.
+  Reviewed exact package `submitted/ppe2_preflight_002/` has source/package
+  SHA-256 `57ae03b25f92924ef70916b1d60f5824ee6ad18934cb204c2ee24c9be867785c` /
+  `1a97159411a3b87d588f490a5a5a4d5d1986728700fa0a822d7e4cc79914041c`;
+  independent read-only package review `reviews/ppe2_preflight_002_readonly_review.json`
+  SHA-256 `6c1265c4f655faa343ae460cf0b399363c9546f80a20bc96e4885c524f4a9eca`
+  passed. `accounting/ppe2_preflight_002_submission.txt` SHA-256
+  `013726043bc2efd7399c1907f88d72229ddd76c523bf872b17d9ff86781ccc37`
+  records exact scope/resources/logs and the independent Slurm identity check.
+  The operator script exited after one successful `sbatch` because its final
+  `rg -Eq` check was malformed; the job ID and `scontrol` evidence were already
+  saved, no second submission occurred, and this bookkeeping error does not
+  change the submitted job. Monitor the exact parent and four leaves at five
+  minute intervals; terminal parent/leaf/batch/extern accounting was then
+  obtained. At submission counters were **13/21 submissions, 7/10 shared retries,
+  1,448/30,000 completed nonproposal vectors plus at most 1,776 active,
+  0/32,768 proposals**. The corrected numerical gate remains pending.
+- Previous blocked checkpoint: four-site
+  score-impact diagnostic array **24976617** completed `0:0` for all four
+  leaves, batch and extern steps. Exact 12-row terminal accounting is at
+  `accounting/ppe2_chunk_score_impact_001_terminal.psv` (SHA-256
+  `7447cdacdc85cc1cf346739f977c37d951d65a8a8cd8ad83b92414fbadae61cd`).
+  The unchanged 16-member/site chunk16/chunk1 comparison used 128
+  nonproposal vectors and zero proposals. Maximum L0/W8 physical-target
+  absolute differences were ABBY `1.34230e-4`, JERC `1.45112e-4`, OSBS
+  `1.06025e-4`, SOAP `4.46262e-4`, all above the locked `5e-5` score gate.
+  GPP score differences also exceed `5e-5` at all sites; prior/C/N are exact.
+  No rank inversion beyond the `1e-4` tie was found among these 16 vectors/site,
+  which does not establish full-inventory safety. Independent read-only
+  review classified evidence `pass` and scientific gate
+  `blocked_prediction_and_score_chunk_parity`; record
+  `reviews/ppe2_chunk_score_impact_001_result_review.json` (SHA-256
+  `23683b838d5b18aa68b14ab9f947d9cc6a002a783ee76e76a94cf898d4dacf19`).
+  Its exact reviewed
+  package is `submitted/ppe2_chunk_score_impact_001/`; independent package
+  review `reviews/ppe2_chunk_score_impact_001_readonly_review.json` SHA-256
+  `9c1e057b0a3ceadd4312389790e57933ba2928c7e7e1e62a2cd0aec1b0fcdc14`.
+  Exact command, resources, log paths and job ID are in
+  `accounting/ppe2_chunk_score_impact_001_submission.txt` SHA-256
+  `972d4cb4d19b02d5ce66b174ce91ca9f1e99e67e81ae49e500c7e4ad05184784`.
+  At that checkpoint counters were 12/21 submissions, 6/10 shared retries,
+  **1,448/30,000** nonproposal vectors and 0/32,768 proposals. Source and
+  numerical gates remain unchanged. No numerical threshold revision,
+  additional PPE2 preflight retry, initialization or fixture could proceed
+  before fresh user direction on the failed numerical acceptance contract.
+  Diagnostic-only
+  array **24975613** completed `0:0` for all four leaves, batch and extern
+  steps; exact 12-row terminal accounting is at
+  `accounting/ppe2_preflight_diagnostic_001_terminal.psv` (SHA-256
+  `948e5eeaa18ba3f16625794cf0895598d1aaabcaf014d8c2f6a0fcbd833bb214`).
+  Its four site reports used 38 vectors/site, 152 total, zero proposals.
+  GPP chunk16-versus-chunk1 maximum absolute discrepancies are ABBY
+  `1.964569091796875e-4`, JERC `1.7547607421875e-4`, OSBS
+  `1.41143798828125e-4` and SOAP `2.40325927734375e-4`, each beyond the
+  locked `1e-5+1e-10*abs(reference)` gate; gated GPP also exceeds it.
+  SR has 0–9 exceedances/site; paired C/N stocks are exact. Coordinate
+  mapped-versus-sampling physical target scores agree exactly in the
+  diagnostic, and sampling density identities differ by at most `1.31e-12`.
+  Independent read-only result review classified the evidence integrity
+  `pass` and the scientific gate `blocked_chunk_invariance`; record
+  `reviews/ppe2_preflight_diagnostic_result_review.json`, SHA-256
+  `7e59b28c140a996268867a84b4c49b10bc60cef1c9436fc7bd865656b3e87d4b`.
+  The selected inference implementation shows full-window member-chunk
+  dependence on the fresh 16-member site batches; the release's earlier
+  two-member, 48-hour chunk1/chunk2 witness does not establish this gate.
+  No tolerance weakening, full-preflight retry, initialization or fixture
+  is authorized by this evidence alone. A contract-preserving numerical fix
+  that passes the existing gate or fresh numerical-policy authorization is
+  required. Counters are 11/21 submissions,
+  5/10 shared retries, **1,320/30,000** nonproposal evaluations and
+  0/32,768 fixture proposals. Submitted
+  package `submitted/ppe2_preflight_diagnostic_001/` passed independent
+  read-only review at `reviews/ppe2_preflight_diagnostic_001_readonly_review.json`
+  (SHA-256 `d7a54a3ab8a853f97cf5740a96a7ce3e2682c150b8e16cfbd2510382d3f6fb6c`).
+  Exact command/ID/resources/log paths are at
+  `accounting/ppe2_preflight_diagnostic_001_submission.txt` (SHA-256
+  `2755930bf318284e445ef4e33f75b9f0227ca36d5b6b39c046e0d9c44b1e6787`).
+  Diagnostic report/log hashes are at
+  `accounting/ppe2_preflight_diagnostic_001_evidence.sha256`. Planned four-site
+  PPE2 preflight/benchmark array **24975597**, leaves `0-3%4` for
+  ABBY/JERC/OSBS/SOAP, is terminal `FAILED 1:0` for all four leaves and
+  batch steps; all four extern steps completed `0:0`. Exact 12-row terminal
+  accounting is at `accounting/ppe2_preflight_001_terminal.psv`, SHA-256
+  `483e8e6b4f8b44c6c3bb66fc899363ef8df5048067335424cad4f043cebe7fb0`.
+  The old→new→old same-process observation loader gate passed on every leaf
+  before PPE2 posterior evaluation. ABBY/OSBS then failed raw GPP chunk
+  parity at four threads; JERC/SOAP failed physical-versus-sampling target
+  parity at two threads. Independent review confirmed 976 evaluated
+  nonproposal vectors across this failed array. No initialization
+  or dependent fixture may start until diagnostic classification, reviewed
+  contract-preserving correction if applicable, and a passing re-run.
+  Submitted exact package `submitted/ppe2_preflight_001/` passed independent
+  read-only review (`reviews/ppe2_preflight_001_readonly_review.json`, SHA-256
+  `13702f9cef1fca463f6d717016a6599343db8e6c7884abd7762941cfe7b904f8`).
+  The source/package manifest hashes are `01fc2c07e5a4efdcf1eb69ba263f84bd69f7cbc66811647e7248603d47e6a0d0`
+  and `ccd1114b443f92f2627595837371b8815715406842a4fa905ae05d8596049200`.
+  `sbatch --parsable` returned 24975597; `scontrol` immediately confirmed
+  `standard`/`chopinsong`/`qual_qos_chopinsong`, four CPUs/leaf,
+  two hours/leaf and the four-leaf array. Exact command, resources and log
+  paths are in `accounting/ppe2_preflight_001_submission.txt`. Its first
+  compute-node gate is old→new→old observation loading; no PPE2 posterior
+  inference preceded that gate. Planned work was 1,752 nonproposal vectors;
+  execution stopped after 976 and used zero proposals. Current counters are
+  10/21 submissions, 4/10 shared retries, provisionally 1,168/30,000
+  nonproposal evaluations, and 0/32,768 fixture proposals. Catalog-last
+  publication job `24975518` completed `0:0` for parent/batch/extern; exact
+  command, ID and terminal accounting are at
+  `accounting/observation_publish_001_{submission,terminal}.txt`/`.psv`.
+  Immutable observation `release_0003` is published with catalog SHA-256
+  `749d3df4dafab255e4ff9f14225f6e3d479969ea3fa6786fd1722973a4aa6a2f`
+  and manifest SHA-256 `599b3151e07e8904d3dcdeed698be559186011d97d005772b2f7e5f979474f60`;
+  independent published-integrity review passed and is retained at
+  `reviews/observation_published_integrity.json`; old→new→old same-process
+  loader compatibility and incompatible-combination rejection passed on all
+  four failed preflight leaves, with independent result review pending.
+  Staged four-site
+  observation validator `24975503` completed `0:0` for parent/batch/extern;
+  exact scope and terminal accounting are at
+  `accounting/observation_validate_001_{submission,terminal}.txt`/`.psv`.
+  The validator produced a `pass` report and staged release manifest SHA-256
+  `599b3151e07e8904d3dcdeed698be559186011d97d005772b2f7e5f979474f60`.
+  Independent staged-result review passed, bound to that exact manifest;
+  catalog-last publication package passed independent read-only review and
+  live pre-submit gates.
+  WU3 preparation retry
+  `24975481` completed `0:0` for parent/batch/extern in 66 seconds; exact
+  submitted scope and terminal accounting are at
+  `accounting/observation_prepare_003_{submission,terminal}.txt`/`.psv`.
+  The staged four-site observation and PPE2 uncertainty products have preparation
+  `pass` markers; independent staged validation and review are pending.
+  WU3 retry `24975471`
+  is terminal `FAILED 1:0` for parent/batch after 43 seconds; extern completed.
+  Exact scope and three-row accounting are at
+  `accounting/observation_prepare_002_{submission,terminal}.txt`/`.psv`.
+  Its diagnostic reproduced every approved SOAP benchmark when the 729
+  interpolated eligible hours are counted after the 720-hour history exclusion:
+  736 full-chronology fills include seven history hours. A narrow benchmark-scope
+  correction passed independent read-only review; the failed partial stage is
+  preserved at `failed_attempts/observation_prepare_002_partial`. Original WU3 observation
+  preparation job `24975461` is terminal `FAILED 1:0` for parent/batch after 1m48s;
+  extern completed. Its exact scope and three-row accounting are recorded under
+  `accounting/observation_prepare_001_{submission,terminal}.txt`/`.psv`. The
+  unchanged SOAP composite expected-count gate rejected; its partial stage was
+  preserved at `failed_attempts/observation_prepare_001_partial`, and the staged
+  root was recreated empty. No dependent job may run until the discrepancy is
+  measured and classified. Controlled local merge commit
+  `7659b5f77d062a2f73e6f9c0d284547ba101d57d` has parents `b90c286...` and the exact
+  selected source `502c362...`; independent PPE1 regression/result/index reviews passed.
+  ABBY/JERC four-thread archives are byte-identical to the pre-merge reference, with zero
+  component deltas and passing checkpoint identity rejection. No push occurred. WU2/WU3
+  implementation is in progress. Current Iter014 counters are 9/21 submissions,
+  4/10 shared retries, 192/30,000 nonproposal evaluations and 0/32,768 fixture
+  proposals. Exact retry package review and all live pre-submit gates passed.
+  Terminal accounting is complete for all nine submitted jobs. No PPE2
+  posterior preflight precedes old→new→old loader compatibility and
+  incompatible-combination rejection on a compute node.
+  No dependent validator or publication may run before successful preparation.
+  Last completed
+  iteration: `iter013`.
 - Iter013 decision `ppe1_products_finalized_parameter_exports_validated_and_ppe2_integration_plan_ready`; acceptance `pass_with_scientific_limits`; plan SHA-256 `73b4771779f0fc8e5c74123aa25c4ff061770b3825f40f9017633e9daeae59f8`, aligned, deviation none. The [authoritative report](../iterations/iter013.md), [compact summary](../summaries/iter013/summary.md) and [PPE2 integration report](../summaries/iter013/PPE2_INTEGRATION_READINESS.md) record the result. External root `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter013_ppe1_finalization_ppe2_readiness` has published corrected PPE1 F01–F11 products, ABBY/JERC parameter exports and the primary integration report. Final integrity SHA-256 `677f93a4cda775c678990c4fecd21c8ed089eede9c71475b40e0fce3e6ea850c` passed. All nine submissions are terminal `COMPLETED 0:0`, 33 accounting rows SHA-256 `2d776eee00073a48693029c1c4eb737d7fb84270ec218c128d2c64a1ff4a02ed`; submissions 9/10, shared retries 2/3, root at the final-integrity checkpoint 698,355,273 bytes under 4 GiB. Independent staged science/export/report review and static `ITER013_FOUR_RECORD_VALIDATE_PASS jobs=9 rows=33 figures=30 exports=2` passed. Four-site source audit found zero SOAP QC-accepted finite nighttime GPP, blocking unchanged release_0003 production. **Terminal declaration:** no push, merge, Iter014 initialization, release_0003 publication, ELM run or PPE2 calibration is authorized. Only the approved scoped local no-push Iter013 closeout commit remains after independent closeout-record review.
 - Iter012 decision `reusable_pipeline_and_two_site_calibration_candidates_released`; acceptance
   `pass_with_scientific_limits`; plan SHA-256
@@ -100,12 +543,15 @@
 - Selected profile: `development/hpc/puma_mcmc_worktree.md`, inheriting
   `development/hpc/puma.md`.
 - Last closed decision: `ppe1_products_finalized_parameter_exports_validated_and_ppe2_integration_plan_ready` (Iter013).
-- Current authority: planning-only. The prospective PPE2 plan/workflow amendment was applied and
-  committed locally without push under the 2026-12-06 approval. Iter013 is closed; no active job
-  or Iter014 scaffold exists. PPE2 integration, observation release_0003 generation, repository
-  Python, scheduler operations, branch merge, Iter014 closeout commit, push, ELM runs, and later
-  calibration require separate runtime authorization. The consolidated Iter014 kickoff package
-  must bind the new plan identity.
+- Current authority: the 2026-12-06 approved Iter014 consolidated runtime contract in
+  `iterations/iter014.md`, binding plan SHA-256
+  `c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8`.
+  One primary writer/operator owns the exact bounded preparation, independent review, compute-node
+  preflight, eleven planned and at most ten additional shared submissions, job-scoped monitoring,
+  terminal accounting, observation release_0003, one controlled local merge commit and at most
+  one local closeout commit. No push, ELM simulation, surrogate retraining or PPE2 production
+  calibration is authorized. Next action: prepare and independently review the pre-merge PPE1
+  numerical reference package before the first submission.
 
 ## Iter011 Closeout
 

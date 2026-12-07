@@ -1,0 +1,12 @@
+{
+  "schema": "mcmc-ppe2-boundary-numerical-policy-v1",
+  "coordinate_system_id": "ppe2_prior_unit_logit_boundary_v1",
+  "prior_id": "ppe2",
+  "unit_endpoint": "reject_with_unit_saturation_event",
+  "physical_endpoint": "reject_with_physical_mapping_event",
+  "out_of_support": "reject_with_physical_mapping_event",
+  "physical_repair": "none",
+  "jacobian": "analytic_at_original_finite_logit",
+  "conditional_ks4": "log_uniform_8e-5_to_min_1e-3_ks3",
+  "conditional_frootcn": "uniform_valid_interval"
+}

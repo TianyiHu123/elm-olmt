@@ -1,0 +1,33 @@
+{
+  "schema": "mcmc-iter014-observation-loader-validation-v1",
+  "legacy": {
+    "schema": "mcmc-three-stage-observation-config-v1",
+    "release_id": "release_0002",
+    "release_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/observation_products/release_0002",
+    "snapshot_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe_vertc/surrogate_input_data",
+    "catalog_sha256": "19bdc16534942d74595dfd1545fb20deff135005abc1a5287ab9e64bc1349027",
+    "release_manifest_sha256": "46db205dffea320333666e9e5b237ae4ec8ed948077f55284f6931335191796e",
+    "validation_report_sha256": "d07c1fafaa366710940d4caf851f1ff07ca93f34ede06fad4d6010432ea69004",
+    "snapshot_sha256": "39b05495a57bfc9f323df67b47c0110dadfbf508b3159cde7ce1a6c59dfd187a",
+    "sites": ["ABBY", "JERC"]
+  },
+  "general": {
+    "schema": "mcmc-three-stage-observation-config-v2",
+    "release_id": "release_0003",
+    "release_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/observation_products/release_0003",
+    "snapshot_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_input_data",
+    "catalog_sha256": "749d3df4dafab255e4ff9f14225f6e3d479969ea3fa6786fd1722973a4aa6a2f",
+    "release_manifest_sha256": "599b3151e07e8904d3dcdeed698be559186011d97d005772b2f7e5f979474f60",
+    "validation_report_sha256": "b46ca5d6d4e68538b1658baca52fe511502a9f5d7988cdfc4d80947589681f1b",
+    "snapshot_sha256": "469bd37871f1ba88bf74b7fd670291c8645548b1cbec550017d63f339cbcd334",
+    "sites": ["ABBY", "JERC", "OSBS", "SOAP"],
+    "prior_id": "ppe2",
+    "surrogate_release_manifest_sha256": "be9950efeb8644e2226df23be3c3fecb656880e40bafc3a11deac63628acc3ff"
+  },
+  "expected_daily_counts": {
+    "ABBY": {"GPP": 333, "SR": 1083},
+    "JERC": {"GPP": 463, "SR": 2046},
+    "OSBS": {"GPP": 414, "SR": 952},
+    "SOAP": {"GPP": 252, "SR": 1068}
+  }
+}

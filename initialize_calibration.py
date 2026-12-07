@@ -25,16 +25,20 @@ def initialize(config_path: Path, site: str,
     site_index = config["site_indices"][site]
     seed = config["sobol_seed_base"] + site_index
     if seed == config["original_ppe_sobol_seed"]:
-        raise ValueError("production Sobol seed duplicates the PPE design")
+        raise ValueError("calibration Sobol seed duplicates the PPE design")
     output = Path(config["runtime_root"]) / "initialization" / site
     output.mkdir(parents=True, exist_ok=True)
     cache_path = output / "sobol_predictions.npz"
     score_path = output / "target_scores.npz"
     route_path = output / "routing.json"
+    run_kind = config.get("run_kind", "historical_ppe1_production")
+    config_sha256 = sha256_file(config_path)
     if resume_cache_manifest is None:
         if any(path.exists() for path in (cache_path, route_path, score_path)):
             raise FileExistsError("initialization cache already exists; explicit recovery manifest required")
         cache = predict_inventory(posterior, count=config["sobol_count"], seed=seed)
+        cache["run_kind"] = np.asarray(run_kind)
+        cache["source_config_sha256"] = np.asarray(config_sha256)
         write_npz_exclusive(cache_path, **cache)
         diagnostics = {}
         for variable in ("gpp", "sr"):
@@ -51,6 +55,7 @@ def initialize(config_path: Path, site: str,
         first = FixedLikelihoodTarget("L0") if fallback else FixedLikelihoodTarget("L1", rho_gpp, rho_sr)
         targets = (first, FixedLikelihoodTarget("W8"))
         route = {"schema": "mcmc-calibration-target-route-v1", "site": site,
+                 "run_kind": run_kind,
                  "target_ids": [target.target_id for target in targets],
                  "target_slots": {target.target_id: index for index, target in enumerate(targets)},
                  "l0_fallback": fallback,
@@ -58,10 +63,12 @@ def initialize(config_path: Path, site: str,
                                      for variable in ("gpp", "sr")} if fallback else None,
                  "flux_diagnostics": diagnostics,
                  "targets": [target.identity() for target in targets],
-                 "source_config_sha256": sha256_file(config_path),
+                 "source_config_sha256": config_sha256,
                  "sobol_prediction_sha256": sha256_file(cache_path)}
         write_json_exclusive(route_path, route)
         scores = score_inventory(posterior, cache, targets)
+        scores["run_kind"] = np.asarray(run_kind)
+        scores["source_config_sha256"] = np.asarray(config_sha256)
         write_npz_exclusive(score_path, **scores)
         new_evaluations = len(cache["physical"])
     else:
@@ -83,15 +90,27 @@ def initialize(config_path: Path, site: str,
             cache = {name: np.asarray(stored[name]) for name in stored.files}
         with np.load(score_path, allow_pickle=False) as stored:
             scores = {name: np.asarray(stored[name]) for name in stored.files}
+        labels = (cache.get("run_kind"), cache.get("source_config_sha256"),
+                  scores.get("run_kind"), scores.get("source_config_sha256"),
+                  route.get("run_kind"))
+        historical_unlabelled = (run_kind == "historical_ppe1_production"
+                                 and all(value is None for value in labels))
+        if not historical_unlabelled and (
+            str(labels[0]) != run_kind or str(labels[1]) != config_sha256
+            or str(labels[2]) != run_kind or str(labels[3]) != config_sha256
+            or labels[4] != run_kind
+        ):
+            raise ValueError("cached initialization fixture/production provenance mismatch")
         expected_unit = scrambled_sobol_prefix(dimension=18, count=config["sobol_count"], seed=seed)
-        if (cache["unit"].shape != (2048, 18)
+        count = config["sobol_count"]
+        if (cache["unit"].shape != (count, 18)
                 or not np.array_equal(cache["unit"], expected_unit)
                 or not np.array_equal(cache["physical"], posterior.prior.inverse_unit(expected_unit))
                 or not np.all(posterior.prior.support_mask(cache["physical"]))
-                or cache["gpp"].shape != (2048, posterior.gpp_operator.count)
-                or cache["sr"].shape != (2048, posterior.sr_operator.count)
-                or cache["stocks_full"].shape != (2048, 2)):
-            raise ValueError("cached Sobol inventory is incompatible with PPE1/site operators")
+                or cache["gpp"].shape != (count, posterior.gpp_operator.count)
+                or cache["sr"].shape != (count, posterior.sr_operator.count)
+                or cache["stocks_full"].shape != (count, 2)):
+            raise ValueError("cached Sobol inventory is incompatible with configured site operators")
         if not all(np.all(np.isfinite(cache[name])) for name in ("gpp", "sr", "stocks_full")):
             raise ValueError("cached scientific predictions are nonfinite")
         if route["target_ids"] not in (["L1", "W8"], ["L0", "W8"]):
@@ -100,15 +119,17 @@ def initialize(config_path: Path, site: str,
                         for row in route["targets"])
         if [target.identity() for target in targets] != route["targets"]:
             raise ValueError("cached immutable target definitions differ")
-        if not all(value.shape == (2048,) and np.all(np.isfinite(value))
-                   for value in scores.values()):
+        if not all(value.shape == (count,) and np.all(np.isfinite(value))
+                   for key, value in scores.items() if key not in ("run_kind", "source_config_sha256")):
             raise ValueError("cached target scores have invalid shape or value")
         new_evaluations = 0
-    population_seeds = [config["population_seed_base"] + 100 * site_index + p for p in range(6)]
+    population_seeds = [config["population_seed_base"] + 100 * site_index + p
+                        for p in range(config["populations"])]
     selected = select_pool_and_populations(
         unit=cache["unit"], physical=cache["physical"], scores=scores,
         targets=tuple(target.target_id for target in targets),
-        population_seeds=population_seeds, geometry=posterior.sampling_geometry)
+        population_seeds=population_seeds, geometry=posterior.sampling_geometry,
+        walkers=config["walkers"])
     populations = []
     for report in selected["populations"]:
         population_id = report["population_id"]
@@ -117,7 +138,9 @@ def initialize(config_path: Path, site: str,
         write_npz_exclusive(path, candidate_indices=indices,
                             unit=cache["unit"][indices],
                             physical=cache["physical"][indices],
-                            sampler=np.asarray(report["sampler"], dtype=np.float64))
+                            sampler=np.asarray(report["sampler"], dtype=np.float64),
+                            run_kind=np.asarray(run_kind),
+                            source_config_sha256=np.asarray(config_sha256))
         populations.append({key: value for key, value in report.items()
                             if key not in ("candidate_indices", "sampler")}
                            | {"candidate_indices": indices.tolist(), "path": str(path),
@@ -125,12 +148,14 @@ def initialize(config_path: Path, site: str,
     for target in targets:
         write_json_exclusive(output / f"target_{target.target_id}.json", {
             "schema": "mcmc-calibration-immutable-target-v1", "site": site,
+            "run_kind": run_kind,
             "likelihood_target": target.identity(),
-            "source_config_sha256": sha256_file(config_path),
+            "source_config_sha256": config_sha256,
             "routing_sha256": sha256_file(output / "routing.json"),
             "score_cache_sha256": sha256_file(score_path),
         })
     summary = {"schema": "mcmc-calibration-initialization-v1", "site": site,
+               "run_kind": run_kind,
                "sobol_seed": seed, "sobol_count": len(cache["physical"]),
                "sobol_prediction_sha256": sha256_file(cache_path),
                "score_cache_sha256": sha256_file(score_path),

@@ -1,0 +1,45 @@
+{
+  "schema": "mcmc-iter014-premerge-reference-v1",
+  "repository_root": "/xdisk/chopinsong/tianyihu/elm-olmt-mcmc",
+  "branch": "feature/mcmc-optimization",
+  "base_commit": "b90c28631e5dcd42a02ac8911f61d553634e7fe8",
+  "plan_sha256": "c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8",
+  "workflow_sha256": "5d55cbfd76aeee00d36f5e98629a2f41815c84ed324f8de41ecb3bc8b7547b10",
+  "scientific_inputs": "/xdisk/chopinsong/tianyihu/elm-olmt-mcmc/development/mcmc_optimization/slurm/iter006/scientific_inputs.json",
+  "scientific_inputs_sha256": "faae90d71f1d141474c60883eb4cf83436f4211cd96af1fff7b7d390f8f1a90c",
+  "observation_selection": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter007_observation_release_0002/submitted/release_0002_selection.json",
+  "observation_selection_sha256": "e8414e4ad9b5ed4e76fdc7ba428c570a975fd28999f528d11d9e75eb4e430caa",
+  "historical_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter012_reusable_pipeline_production",
+  "output_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter014_ppe2_integration_validation/preflight/ppe1_reference/attempt_003",
+  "prior_id": "ppe1",
+  "coordinate_system_id": "ppe1_prior_unit_logit_boundary_v2",
+  "surrogate_release_id": "release_0001",
+  "observation_release_id": "release_0002",
+  "sites": ["ABBY", "JERC"],
+  "window": [720, 61320],
+  "history_hours": 720,
+  "member_chunk": 16,
+  "threads": 4,
+  "gpp_resolution": "daily",
+  "sr_resolution": "daily",
+  "cn_observation_cv": 0.3,
+  "reference_cache_indices": [32, 96, 160, 224, 288, 352, 416, 480, 544, 608, 672, 736, 800, 864, 928, 992, 1056, 1120, 1184, 1248, 1312, 1376, 1440, 1504, 1568, 1632, 1696, 1760, 1824, 1888, 1952, 2016],
+  "cache_sha256": {
+    "ABBY": "020547d0bc8d483197266c9d3c38f2795c99b838521b6e2eb2397d4873031fe7",
+    "JERC": "1245a09c270ae9e31a843e14be416c6bad9a10640a7abba61d7af4b9f87a8e14"
+  },
+  "routing_sha256": {
+    "ABBY": "e91920d8ce088aa5a2ce686ccea9944bdde133fd9f4dd25fc8d361adb1f0f8fb",
+    "JERC": "59ca64a1a0671b3819fa851a9955706f555e85eea6186c532a088838b46876fb"
+  },
+  "target_l1_sha256": {
+    "ABBY": "0ad434252a1ff4cc1e9f2b7a89f0b7114b9a7d02ff89997e52969bdb7353ee02",
+    "JERC": "4b7a6ceb26995a5c6ba78eacdb3e9fe5a032bd3ac57e537e6b3bd8dd44711ccd"
+  },
+  "target_w8_sha256": {
+    "ABBY": "6853d59aee5e0e565d715dda1a28e4cc82efedd59fff03fabaca0f04483301e5",
+    "JERC": "4b22c1b61d13fe9072ac4e14ca539086b655a91af57673ac370113556183e9cd"
+  },
+  "maximum_nonproposal_evaluations": 64,
+  "maximum_new_root_bytes": 17179869184
+}

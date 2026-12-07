@@ -1,4 +1,4 @@
-"""Cache-only scientific supplements for two-site calibration synthesis."""
+"""Cache-only scientific supplements for configured-site calibration synthesis."""
 from __future__ import annotations
 
 import math
@@ -44,7 +44,11 @@ def sobol_comparison(root: Path, site: str, posterior: Any,
                  allow_pickle=False) as stored:
         explored = np.asarray(stored["errors"], dtype=np.float64)
     before = sobol["errors"]
-    if len(before) != 2048 or len(explored) != len(candidates):
+    initialization = json.loads((cache_path.parent / "initialization.json").read_text(encoding="utf-8"))
+    expected_sobol_count = initialization["sobol_count"]
+    if (type(expected_sobol_count) is not int or expected_sobol_count < 1
+            or len(before) != expected_sobol_count or len(sobol_ids) != expected_sobol_count
+            or len(explored) != len(candidates)):
         raise RuntimeError("Sobol/explored inventory count mismatch")
     combined = np.vstack((before, explored))
     ranks = tied_percentile_ranks(combined)
@@ -54,7 +58,7 @@ def sobol_comparison(root: Path, site: str, posterior: Any,
     explored_winner = _winner(explored, ranks[len(before):], explored_front)
     result = {
         "schema": "mcmc-calibration-sobol-comparison-v1", "site": site,
-        "reference": "fresh_2048_precalibration_sobol_not_original_ppe_design",
+        "reference": f"fresh_{expected_sobol_count}_precalibration_sobol_not_original_ppe_design",
         "error_order": ["gpp", "sr", "c_log_marginal", "n_log_marginal"],
         "rank_reference": "combined_sobol_and_explored_tied_percentiles",
         "sobol_count": len(before), "explored_count": len(explored),
@@ -80,7 +84,7 @@ def sobol_comparison(root: Path, site: str, posterior: Any,
 
 
 def descriptive_outliers(site: str, inventory: dict[str, Any],
-                         figure_dir: Path) -> dict[str, Any]:
+                         figure_dir: Path, *, fixture: bool = False) -> dict[str, Any]:
     """Inventory small K=2–6 linkage groups without declaring posterior families."""
     candidates = inventory["candidates"]
     origins = inventory["origins"]
@@ -115,12 +119,17 @@ def descriptive_outliers(site: str, inventory: dict[str, Any],
     ax.set(xlabel="PCA 1 (prior-unit coordinates)", ylabel="PCA 2",
            title=f"F04 {site}: descriptive small K=6 linkage groups")
     ax.legend(fontsize=7, loc="best")
+    if fixture:
+        fig.text(.5, .005, "Integration validation fixture — descriptive linkage only",
+                 ha="center", va="bottom", fontsize=8, color="#7a3030")
     fig.tight_layout()
     path = figure_dir / f"F04_{site}_small_linkage_groups"
     fig.savefig(path.with_suffix(".png"), dpi=300, bbox_inches="tight")
     fig.savefig(path.with_suffix(".svg"), bbox_inches="tight")
     plt.close(fig)
     return {"schema": "mcmc-calibration-descriptive-outliers-v1", "site": site,
+            **({"run_kind": "integration_validation_fixture",
+                "usage": "integration_validation_fixture_only"} if fixture else {}),
             "clustering": "average_linkage_k2_to_k6_rms_prior_unit_representative_origins",
             "interpretation": "descriptive_small_groups_not_eligible_families_or_posterior_modes",
             "representative_count": len(representative),
@@ -131,11 +140,16 @@ def descriptive_outliers(site: str, inventory: dict[str, Any],
 
 
 def write_site_supplements(root: Path, site: str, posterior: Any,
-                           inventory: dict[str, Any]) -> dict[str, Any]:
-    directory = root / "cross_site" / "site_supplements" / site
+                           inventory: dict[str, Any], *, fixture: bool = False,
+                           output_root: Path | None = None) -> dict[str, Any]:
+    destination = output_root if output_root is not None else root
+    directory = destination / "cross_site" / "site_supplements" / site
     directory.mkdir(parents=True, exist_ok=False)
     comparison = sobol_comparison(root, site, posterior, inventory["candidates"])
-    outliers = descriptive_outliers(site, inventory, root / "figures")
+    outliers = descriptive_outliers(site, inventory, destination / "figures", fixture=fixture)
+    if fixture:
+        comparison = {**comparison, "run_kind": "integration_validation_fixture",
+                      "usage": "integration_validation_fixture_only"}
     write_json_exclusive(directory / "sobol_comparison.json", comparison)
     write_json_exclusive(directory / "descriptive_outliers.json", outliers)
     return {"comparison": comparison, "outliers": outliers}

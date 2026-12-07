@@ -32,10 +32,59 @@ def _read(path: Path) -> dict[str, Any]:
     return value
 
 
+def _verify_completed_fixture(path: Path, expected: dict[str, Any],
+                              *, decision: str) -> None:
+    completion = _read(path / "COMPLETED.json")
+    hashes = {
+        "identity_sha256": sha256_file(path / "identity.json"),
+        "backend_sha256": sha256_file(path / "active_backend.h5"),
+        "proposal_ledger_sha256": sha256_file(path / "proposal_ledger.jsonl"),
+    }
+    if (completion.get("schema") != "mcmc-three-stage-completed-run-v1"
+            or completion.get("decision") != decision
+            or any(completion.get(key) != value for key, value in hashes.items())
+            or completion != expected):
+        raise RuntimeError("fixture completion payload or live files differ from reviewed run")
+
+
 def _run_path(config: dict[str, Any], site: str, target_id: str, population: int) -> Path:
-    root = Path(config["runtime_root"]) / "runs" / site / target_id / f"population_{population}"
-    completed = [root / f"attempt_{attempt:03d}" for attempt in (1, 2)
-                 if (root / f"attempt_{attempt:03d}" / "COMPLETED.json").is_file()]
+    fixture = config.get("run_kind") == "integration_validation_fixture"
+    root = (Path(config["runtime_root"]) / ("fixtures" if fixture else "runs")
+            / site / target_id / f"population_{population}")
+    if fixture:
+        completed = []
+        for attempt in sorted(root.glob("attempt_*")):
+            if not (attempt / "fixture_report.json").is_file():
+                continue
+            report = _read(attempt / "fixture_report.json")
+            full, replay = attempt / "uninterrupted", attempt / "restart"
+            if (report.get("run_kind") != "integration_validation_fixture"
+                    or report.get("site") != site
+                    or report.get("population_id") != population
+                    or report.get("target", {}).get("target_id") != target_id
+                    or report.get("scientific_configuration_sha256")
+                    != config.get("_validated_source_sha256")
+                    or report.get("threads") != config.get("cpus_per_task")
+                    or report.get("comparison", {}).get("steps") != config["steps"]
+                    or report.get("comparison", {}).get("walkers") != config["walkers"]
+                    or report.get("fixture_proposals") != 2 * config["steps"] * config["walkers"]
+                    or not (full / "COMPLETED.json").is_file()
+                    or not (replay / "COMPLETED.json").is_file()):
+                raise RuntimeError("fixture completion or identity mismatch")
+            _verify_completed_fixture(
+                full, report.get("completed", {}).get("uninterrupted", {}),
+                decision="iter014_validation_fixture_complete")
+            _verify_completed_fixture(
+                replay, report.get("completed", {}).get("restart", {}),
+                decision="iter014_validation_fixture_replay_complete")
+            if report["comparison"].get("ledger_sha256") != sha256_file(
+                    full / "proposal_ledger.jsonl") or report["comparison"].get(
+                    "ledger_sha256") != sha256_file(replay / "proposal_ledger.jsonl"):
+                raise RuntimeError("fixture exact-restart ledger identity mismatch")
+            completed.append(full)
+    else:
+        completed = [root / f"attempt_{attempt:03d}" for attempt in (1, 2)
+                     if (root / f"attempt_{attempt:03d}" / "COMPLETED.json").is_file()]
     if len(completed) != 1:
         raise RuntimeError("expected exactly one technically completed run per site/target/population")
     return completed[0]
@@ -44,28 +93,56 @@ def _run_path(config: dict[str, Any], site: str, target_id: str, population: int
 def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Collect run-balanced states and exact-vector origin identities."""
     posterior = build_posterior(config, site)
+    fixture = config.get("run_kind") == "integration_validation_fixture"
+    steps = config.get("steps", 2048)
+    walkers = config["walkers"]
+    populations = config["populations"]
+    retained_steps = config.get("retained_steps", RETAINED_STEPS)
+    best_state_max = config.get("best_state_max", 16)
+    if (not retained_steps or any(type(step) is not int or not 1 <= step <= steps
+                                  for step in retained_steps)
+            or len(set(retained_steps)) != len(retained_steps)
+            or best_state_max < 0):
+        raise ValueError("invalid configured candidate retention")
     route = _read(Path(config["runtime_root"]) / "initialization" / site / "routing.json")
+    if len(route["target_ids"]) != 2:
+        raise RuntimeError("candidate inventory requires both configured targets")
     records: list[dict[str, Any]] = []
     runs = []
     representative_records = []
     for slot, target_id in enumerate(route["target_ids"]):
-        for population in range(6):
+        for population in range(populations):
             target, population_path, _, metadata = load_target_and_population(config, site, slot, population)
             run = _run_path(config, site, target_id, population)
             identity = _read(run / "identity.json")
             if (identity["likelihood_target_id"] != target_id
                     or identity["posterior_target_sha256"] != sha256_file(metadata["target_path"])
-                    or identity["walker_sha256"] != sha256_file(population_path)):
+                    or identity["walker_sha256"] != sha256_file(population_path)
+                    or (fixture and (identity.get("run_kind") != config["run_kind"]
+                                     or identity.get("scientific_configuration_sha256")
+                                     != config["_validated_source_sha256"]
+                                     or identity.get("inference_implementation_id")
+                                     != config["surrogate"]["implementation_id"]
+                                     or identity.get("inference_adapter_source_sha256")
+                                     != sha256_file(Path(config["repository_root"])
+                                                    / "model_ELM/mcmc_general_coupled_adapter.py")
+                                     or identity.get("posterior_source_sha256")
+                                     != sha256_file(Path(config["repository_root"])
+                                                    / "model_ELM/mcmc_three_stage_posterior.py")
+                                     or identity.get("sampler_source_sha256")
+                                     != sha256_file(Path(config["repository_root"])
+                                                    / "model_ELM/mcmc_three_stage_sampler.py")))):
                 raise RuntimeError("completed run target or population identity mismatch")
             backend = emcee.backends.HDFBackend(str(run / "active_backend.h5"), read_only=True)
-            if backend.iteration != 2048 or backend.shape != (64, 18):
-                raise RuntimeError("completed production backend dimensions mismatch")
+            if backend.iteration != steps or backend.shape != (walkers, 18):
+                raise RuntimeError("completed backend dimensions differ from configuration")
             chain = np.asarray(backend.get_chain(), dtype=np.float64)
             probability = np.asarray(backend.get_log_prob(), dtype=np.float64)
             blobs = backend.get_blobs()
             if not np.all(np.isfinite(chain)) or not np.all(np.isfinite(probability)):
                 raise RuntimeError("completed production backend contains nonfinite retained data")
-            selected = [(step-1, walker, "balanced") for step in RETAINED_STEPS for walker in range(64)]
+            selected = [(step-1, walker, "balanced")
+                        for step in retained_steps for walker in range(walkers)]
             existing = {(step, walker) for step, walker, _ in selected}
             flat_order = np.argsort(-blobs["log_physical_posterior"].reshape(-1), kind="stable")
             extra = 0
@@ -73,8 +150,8 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
                 np.asarray(posterior.sampling_geometry.sampler_to_physical(chain[step, walker]),
                            dtype="<f8").tobytes() for step, walker, _ in selected
             }
-            for flat in flat_order:
-                step, walker = divmod(int(flat), 64)
+            for flat in (flat_order if best_state_max else ()):
+                step, walker = divmod(int(flat), walkers)
                 if (step, walker) in existing:
                     continue
                 physical_high = posterior.sampling_geometry.sampler_to_physical(chain[step, walker])
@@ -84,13 +161,13 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
                 seen_high.add(key)
                 selected.append((step, walker, "high_target_score"))
                 extra += 1
-                if extra == 16:
+                if extra == best_state_max:
                     break
             for step, walker, role in selected:
                 sampling = chain[step, walker]
                 physical = np.asarray(posterior.sampling_geometry.sampler_to_physical(sampling), dtype=np.float64)
                 if not bool(posterior.prior.support_mask(physical)):
-                    raise RuntimeError("candidate leaves PPE1 physical support")
+                    raise RuntimeError("candidate leaves configured physical support")
                 record = {"site": site, "target_id": target_id, "target_slot": slot,
                           "population_id": population, "run": str(run),
                           "run_id": identity["run_id"], "seed": identity["seed"],
@@ -111,15 +188,19 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
                 records.append(record)
                 if role == "balanced":
                     representative_records.append(ordinal)
-            acceptance = np.asarray(backend.accepted, dtype=np.float64) / 2048.0
+            acceptance = np.asarray(backend.accepted, dtype=np.float64) / steps
             movement = np.any(np.any(chain[1:] != chain[:-1], axis=2), axis=0)
-            unit_chain = expit(chain)
-            try:
-                tau = np.asarray(backend.get_autocorr_time(tol=0), dtype=np.float64)
-                ess = 2048.0 * 64.0 / tau
-                tau_values, ess_values = tau.tolist(), ess.tolist()
-            except (emcee.autocorr.AutocorrError, ValueError):
+            unit_chain = (posterior.sampling_geometry.sampler_to_unit(chain.reshape(-1, 18))
+                          .reshape(steps, walkers, 18) if fixture else expit(chain))
+            if fixture:
                 tau_values, ess_values = None, None
+            else:
+                try:
+                    tau = np.asarray(backend.get_autocorr_time(tol=0), dtype=np.float64)
+                    ess = steps * walkers / tau
+                    tau_values, ess_values = tau.tolist(), ess.tolist()
+                except (emcee.autocorr.AutocorrError, ValueError):
+                    tau_values, ess_values = None, None
             runs.append({"site": site, "target_id": target_id, "population_id": population,
                          "run": str(run), "seed": identity["seed"],
                          "acceptance_by_walker": acceptance.tolist(),
@@ -127,17 +208,20 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
                          "moved_walkers": int(np.sum(movement)),
                          "zero_movement": not bool(np.any(movement)),
                          "first_half_median_physical_target": float(np.median(
-                             blobs["log_physical_posterior"][:1024])),
+                             blobs["log_physical_posterior"][:steps//2])),
                          "second_half_median_physical_target": float(np.median(
-                             blobs["log_physical_posterior"][1024:])),
+                             blobs["log_physical_posterior"][steps//2:])),
                          "terminal_window_prior_unit_median": np.median(
-                             unit_chain[1024:], axis=(0, 1)).tolist(),
+                             unit_chain[steps//2:], axis=(0, 1)).tolist(),
                          "terminal_window_physical_target_median": float(np.median(
-                             blobs["log_physical_posterior"][1024:])),
+                             blobs["log_physical_posterior"][steps//2:])),
                          "boundary_occupancy_01": np.mean((unit_chain < 0.01) | (unit_chain > 0.99),
                                                             axis=(0, 1)).tolist(),
                          "tau": tau_values, "ess": ess_values,
-                         "representative_count": 512, "extra_high_score_count": extra,
+                         "convergence_assessment": ("not_assessable_short_integration_fixture"
+                                                    if fixture else "descriptive_only"),
+                         "representative_count": len(retained_steps) * walkers,
+                         "extra_high_score_count": extra,
                          "backend_sha256": sha256_file(run / "active_backend.h5"),
                          "ledger_sha256": sha256_file(run / "proposal_ledger.jsonl")})
     unique: list[dict[str, Any]] = []
@@ -153,18 +237,20 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
         unique[index]["origin_indices"].append(ordinal)
         record["candidate_id"] = unique[index]["candidate_id"]
         record["candidate_index"] = index
-    if len(records) > 6336 or len(representative_records) != 6144:
+    expected_balanced = 2 * populations * len(retained_steps) * walkers
+    maximum_origins = 2 * populations * (len(retained_steps) * walkers + best_state_max)
+    if len(records) > maximum_origins or len(representative_records) != expected_balanced:
         raise RuntimeError("run-balanced candidate cap or count mismatch")
     agreement = []
     for target_id in route["target_ids"]:
         matching = sorted((run for run in runs if run["target_id"] == target_id),
                           key=lambda run: run["population_id"])
-        if len(matching) != 6 or [run["population_id"] for run in matching] != list(range(6)):
-            raise RuntimeError("cross-population agreement requires six matched runs")
+        if len(matching) != populations or [run["population_id"] for run in matching] != list(range(populations)):
+            raise RuntimeError("cross-population agreement requires all configured runs")
         medians = np.asarray([run["terminal_window_prior_unit_median"] for run in matching])
         scores = np.asarray([run["terminal_window_physical_target_median"] for run in matching])
-        agreement.append({"target_id": target_id, "population_ids": list(range(6)),
-                          "aggregation": "all_walkers_steps_1025_to_2048_per_run",
+        agreement.append({"target_id": target_id, "population_ids": list(range(populations)),
+                          "aggregation": f"all_walkers_steps_{steps//2+1}_to_{steps}_per_run",
                           "prior_unit_medians_by_population": medians.tolist(),
                           "prior_unit_median_spread_by_parameter": np.ptp(medians, axis=0).tolist(),
                           "maximum_prior_unit_median_spread": float(np.max(np.ptp(medians, axis=0))),
@@ -289,6 +375,15 @@ def cluster_families(candidates: list[dict[str, Any]], inventory: dict[str, Any]
     origins = inventory["origins"]
     unit = np.asarray([origins[index]["unit"] for index in representative], dtype=np.float64)
     populations = np.asarray([origins[index]["population_id"] for index in representative], dtype=np.int64)
+    observed_populations = sorted(set(populations.tolist()))
+    if len(observed_populations) != 6:
+        return {"eligible": False, "assessment": "not_assessable",
+                "interpretation": "configured_population_count_differs_from_frozen_six_population_family_method",
+                "required_populations": 6, "observed_populations": observed_populations,
+                "diagnostics": [], "assignment": [None] * len(candidates),
+                "outlier": [False] * len(candidates), "families": []}
+    if observed_populations != list(range(6)):
+        raise RuntimeError("six-population family method requires population IDs 0 through 5")
     distances = pdist(unit, metric="euclidean") / math.sqrt(18.0)
     tree = linkage(distances, method="average")
     omitted_fits = []
@@ -441,28 +536,38 @@ def select_representatives(candidates: list[dict[str, Any]], metrics: dict[str, 
 
 
 def development_envelope(config: dict[str, Any], posterior: Any) -> dict[str, Any]:
-    """Read the existing 819-member PPE1 development ELM envelope only."""
+    """Read the configured snapshot's development-only ELM envelope."""
     scientific = config["_scientific"]
-    split = _read(Path(scientific["snapshot_root"]) / "splits/member_split_1024_v1.json")
+    snapshot_root = Path(scientific["snapshot_root"])
+    generalized = "surrogate" in config
+    split_path = snapshot_root / "splits" / (
+        "member_split.json" if generalized else "member_split_1024_v1.json")
+    expected_split_sha256 = (config["surrogate"]["split_sha256"] if generalized
+                             else scientific["member_split_sha256"])
+    if sha256_file(split_path) != expected_split_sha256:
+        raise RuntimeError("PPE envelope split identity mismatch")
+    split = _read(split_path)
     members = split["development_member_ids_numeric"]
     protected = set(split["fixed_test_member_ids_numeric"])
     if len(members) != 819 or protected.intersection(members):
         raise RuntimeError("PPE envelope crosses the protected fixed-test boundary")
     indices = np.asarray([int(member[1:])-1 for member in members], dtype=np.int64)
-    path = Path(scientific["snapshot_root"]) / "sites" / posterior.site / "input_data_v1.nc"
+    path = snapshot_root / "sites" / posterior.site / "input_data_v1.nc"
     gpp_parts, sr_parts, stock_parts = [], [], []
     with Dataset(str(path), "r") as dataset:
         if str(dataset.getncattr("site")) != posterior.site:
             raise RuntimeError("PPE envelope site identity mismatch")
-        for start in range(0, 819, 16):
+        for start in range(0, len(members), 16):
             block = indices[start:start+16]
-            gpp_hourly = np.asarray(dataset.variables["GPP"][block, 720:61320], dtype=np.float64)
-            sr_hourly = np.asarray(dataset.variables["SR"][block, 720:61320], dtype=np.float64)
+            gpp_hourly = np.asarray(dataset.variables["GPP"][block, posterior.start:posterior.end],
+                                    dtype=np.float64)
+            sr_hourly = np.asarray(dataset.variables["SR"][block, posterior.start:posterior.end],
+                                   dtype=np.float64)
             gpp_parts.append(np.column_stack([
-                np.mean(gpp_hourly[:, group-720], axis=1)
+                np.mean(gpp_hourly[:, group-posterior.start], axis=1)
                 for group in posterior.gpp_operator.forcing_hour_groups]))
             sr_parts.append(np.column_stack([
-                np.mean(sr_hourly[:, group-720], axis=1)
+                np.mean(sr_hourly[:, group-posterior.start], axis=1)
                 for group in posterior.sr_operator.forcing_hour_groups]))
             stock_parts.append(np.column_stack((
                 np.asarray(dataset.variables["TOTSOMC"][block], dtype=np.float64),
@@ -473,8 +578,10 @@ def development_envelope(config: dict[str, Any], posterior: Any) -> dict[str, An
     quantiles = {}
     for name, array in values.items():
         quantiles[name] = np.quantile(array, [0.05, 0.50, 0.95], axis=0)
-    return {"population": "PPE1_819_development_only_existing_ELM_outputs",
-            "source": str(path), "split_sha256": scientific["member_split_sha256"],
+    prior_id = scientific["prior_id"].upper()
+    return {"population": f"{prior_id}_{len(members)}_development_only_existing_ELM_outputs",
+            "label": f"{prior_id} {len(members)} development members, 5–95%",
+            "source": str(path), "split_sha256": expected_split_sha256,
             "quantiles": quantiles}
 
 

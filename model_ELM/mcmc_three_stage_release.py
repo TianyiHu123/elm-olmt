@@ -96,8 +96,16 @@ class LoadedThreeStageRelease:
         return dict(self.validated_release.loading_seconds)
 
 
-def load_three_stage_release(*, prior: Prior18, config: ThreeStageReleaseConfig) -> LoadedThreeStageRelease:
+def load_three_stage_release(*, prior: Prior18, config: Any) -> Any:
     """Load the configured validated release or fail before inference."""
+
+    from .mcmc_general_coupled_adapter import (
+        GeneralCoupledReleaseConfig, load_general_coupled_release,
+    )
+    if isinstance(config, GeneralCoupledReleaseConfig):
+        return load_general_coupled_release(prior=prior, config=config)
+    if not isinstance(config, ThreeStageReleaseConfig):
+        raise ValueError("unregistered three-stage release adapter configuration")
 
     config.validate()
     if prior.prior_id != config.prior_id:
