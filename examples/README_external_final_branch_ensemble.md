@@ -154,6 +154,79 @@ consume per-variable NetCDF and restarts, as the EFC predictor and C/N
 preprocessor do. Native units and full vertical dimensions stay in NetCDF.
 The default aggregate pickle behavior remains unchanged.
 
+### Reconstruct a legacy PPE2 aggregate from accepted hourly products
+
+`reconstruct_ensemble_pickle.py` is an opt-in, standalone step for a completed
+strict historical ensemble whose manager pickle has empty `output`. It reads the
+trusted manager pickle and an accepted `validated_members.jsonl` inventory,
+joins products by original member ID and sample row, validates every product's
+contiguous noleap physical hours, and writes a **fresh staged candidate**. It
+does not invoke the ensemble manager, CIME, ELM, `ncrcat`, or extraction, and it
+does not replace the input or a canonical pickle.
+
+```bash
+/global/common/software/m4803/conda/envs/OLMT_pm_TianyiPY311/bin/python \
+  reconstruct_ensemble_pickle.py \
+  --input-pickle /absolute/olmt/pklfiles/CASE.pkl \
+  --output-pickle /absolute/amendment/staging/CASE.pkl \
+  --member-inventory /absolute/site/manifest/full_validation/validated_members.jsonl \
+  --input-sha256 <verified-original-pickle-sha256> \
+  --inventory-sha256 <accepted-inventory-sha256> \
+  --startyear 2018 --endyear 2024 --unit-mode legacy-ppe2 \
+  --time-mode legacy-ppe2-shifted \
+  --report /absolute/amendment/validation/CASE_reconstruction.json
+```
+
+The year arguments must match the pickle. The supported contract is direct
+hourly h1 fields in a single-site, single-grid strict ensemble. The accepted
+inventory, not directory discovery order, supplies each `gNNNNN` product.
+The tool selects index 0 on each non-time axis, as legacy `postprocess()` did,
+and multiplies native gC/gN/gP per-second rates and mm/s by 86,400 before
+casting each selected series to float64. Other verified units retain the
+legacy identity transform. Thus the per-variable NetCDFs keep their native
+units and full vertical fields while the aggregate pickle contains selected
+time-by-member float64 arrays and fractional-year `taxis`. Unsupported axes,
+missing selected values, physical-time gaps, identity drift and existing
+candidate files fail closed. The output uses pickle protocol 4, as the
+inspected original PPE2 and EFC manager pickles do. `per_variable_only=True` remains in the case
+metadata to record the original execution path.
+
+`--time-mode legacy-ppe2-shifted` explicitly reproduces the original PPE2
+value order when the same member's retained native first h1 tape contains a
+real pre-window hour. For each member it validates that native interval, all
+requested selected values, the next native hour, and its exact match to the
+accepted per-variable product's first hour. The aggregate then stores the
+native pre-window value followed by the first `N-1` accepted product values.
+The accepted final physical hour stays in its unchanged NetCDF but is absent
+from this legacy aggregate. `taxis` remains `startyear + i/8760`, so its labels
+are **one hour later than the aggregate values' physical interval starts**;
+they coincide with the native interval ends. The Iter019 source adapter treats
+these numeric labels as hour-start keys, so its prepared target coordinates
+inherit that offset.
+This is an explicit historical compatibility convention and must be disclosed
+to consumers. `--time-mode physical` instead uses all accepted physical-hour
+products with the same taxis and makes no one-hour value shift; it is the
+default and is appropriate where a verified native pre-window hour is absent.
+Do not silently switch modes on a missing or invalid native first hour.
+
+For a small source probe, replace `--output-pickle` with
+`--probe-members g00001,g00237,g00819,g01024`; it validates the named members
+and writes only a compact report. Before publishing a full candidate, preserve
+the original small manager pickle byte-for-byte and independently reopen and
+compare every candidate value against the accepted NetCDFs. A 37-field,
+61,320-hour, 1,024-member float64 aggregate occupies about 17.31 GiB before
+pickle and readback overhead. Run full builds and validation separately on a
+compute node with a measured shared-QOS CPU/memory request. The candidate
+must be promoted by a separate controlled, verified backup-and-atomic-replace
+step. No ordinary ensemble behavior is changed.
+
+Focused scheduler-free tests:
+
+```bash
+/global/common/software/m4803/conda/envs/OLMT_pm_TianyiPY311/bin/python \
+  -m unittest tests.test_reconstruct_ensemble_pickle -v
+```
+
 For a completed strict branch ensemble, run `manage_ensemble.py --case CASE
 --postproc_only --n_postproc_workers N` in an appropriately resourced job.
 Recovery first checks each member's readable ELM/coupler/DATM terminal set and
