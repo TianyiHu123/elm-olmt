@@ -13,14 +13,26 @@ from model_ELM.mcmc_calibration_initialization import (
     estimate_flux_ar1, predict_inventory, score_inventory,
     select_pool_and_populations, write_json_exclusive, write_npz_exclusive,
 )
+from model_ELM.mcmc_calibration_sampling import submitted_package_identity
 from model_ELM.mcmc_three_stage_artifacts import sha256_file
 from model_ELM.mcmc_three_stage_likelihood import FixedLikelihoodTarget
 from model_ELM.mcmc_three_stage_initialization import scrambled_sobol_prefix
 
 
 def initialize(config_path: Path, site: str,
-               resume_cache_manifest: Path | None = None) -> dict:
+               resume_cache_manifest: Path | None = None,
+               source_manifest: Path | None = None) -> dict:
     config = load_config(config_path)
+    configured = config.get("schema") == "mcmc-calibration-scientific-config-v2"
+    source_hash = None
+    package_identity = None
+    if configured:
+        submitted = (Path(config["runtime_root"]) / "submitted").resolve()
+        if (source_manifest is None or not source_manifest.is_file()
+                or not source_manifest.resolve().is_relative_to(submitted)):
+            raise ValueError("configured initialization requires submitted source manifest")
+        package_identity = submitted_package_identity(config, source_manifest)
+        source_hash = package_identity["execution_checksum_manifest_sha256"]
     posterior = build_posterior(config, site)
     site_index = config["site_indices"][site]
     seed = config["sobol_seed_base"] + site_index
@@ -39,6 +51,10 @@ def initialize(config_path: Path, site: str,
         cache = predict_inventory(posterior, count=config["sobol_count"], seed=seed)
         cache["run_kind"] = np.asarray(run_kind)
         cache["source_config_sha256"] = np.asarray(config_sha256)
+        if configured:
+            cache["source_manifest_sha256"] = np.asarray(source_hash)
+            cache["package_manifest_sha256"] = np.asarray(
+                package_identity["execution_package_manifest_sha256"])
         write_npz_exclusive(cache_path, **cache)
         diagnostics = {}
         for variable in ("gpp", "sr"):
@@ -64,11 +80,21 @@ def initialize(config_path: Path, site: str,
                  "flux_diagnostics": diagnostics,
                  "targets": [target.identity() for target in targets],
                  "source_config_sha256": config_sha256,
+                 "source_manifest_sha256": source_hash,
+                 "source_manifest_path": str(source_manifest.resolve()) if configured else None,
+                 "package_manifest_sha256": (package_identity["execution_package_manifest_sha256"]
+                                             if configured else None),
+                 "package_manifest_path": (package_identity["execution_package_manifest_path"]
+                                           if configured else None),
                  "sobol_prediction_sha256": sha256_file(cache_path)}
         write_json_exclusive(route_path, route)
         scores = score_inventory(posterior, cache, targets)
         scores["run_kind"] = np.asarray(run_kind)
         scores["source_config_sha256"] = np.asarray(config_sha256)
+        if configured:
+            scores["source_manifest_sha256"] = np.asarray(source_hash)
+            scores["package_manifest_sha256"] = np.asarray(
+                package_identity["execution_package_manifest_sha256"])
         write_npz_exclusive(score_path, **scores)
         new_evaluations = len(cache["physical"])
     else:
@@ -101,6 +127,18 @@ def initialize(config_path: Path, site: str,
             or labels[4] != run_kind
         ):
             raise ValueError("cached initialization fixture/production provenance mismatch")
+        if configured and (str(cache.get("source_manifest_sha256"))
+                           != route.get("source_manifest_sha256")
+                           or str(scores.get("source_manifest_sha256"))
+                           != route.get("source_manifest_sha256")
+                           or source_hash != route.get("source_manifest_sha256")
+                           or str(cache.get("package_manifest_sha256"))
+                              != route.get("package_manifest_sha256")
+                           or str(scores.get("package_manifest_sha256"))
+                              != route.get("package_manifest_sha256")
+                           or package_identity["execution_package_manifest_sha256"]
+                              != route.get("package_manifest_sha256")):
+            raise ValueError("cached submitted-source identity mismatch")
         expected_unit = scrambled_sobol_prefix(dimension=18, count=config["sobol_count"], seed=seed)
         count = config["sobol_count"]
         if (cache["unit"].shape != (count, 18)
@@ -120,7 +158,9 @@ def initialize(config_path: Path, site: str,
         if [target.identity() for target in targets] != route["targets"]:
             raise ValueError("cached immutable target definitions differ")
         if not all(value.shape == (count,) and np.all(np.isfinite(value))
-                   for key, value in scores.items() if key not in ("run_kind", "source_config_sha256")):
+                   for key, value in scores.items() if key not in (
+                       "run_kind", "source_config_sha256", "source_manifest_sha256",
+                       "package_manifest_sha256")):
             raise ValueError("cached target scores have invalid shape or value")
         new_evaluations = 0
     population_seeds = [config["population_seed_base"] + 100 * site_index + p
@@ -140,7 +180,11 @@ def initialize(config_path: Path, site: str,
                             physical=cache["physical"][indices],
                             sampler=np.asarray(report["sampler"], dtype=np.float64),
                             run_kind=np.asarray(run_kind),
-                            source_config_sha256=np.asarray(config_sha256))
+                            source_config_sha256=np.asarray(config_sha256),
+                            source_manifest_sha256=np.asarray(
+                                route.get("source_manifest_sha256") or ""),
+                            package_manifest_sha256=np.asarray(
+                                route.get("package_manifest_sha256") or ""))
         populations.append({key: value for key, value in report.items()
                             if key not in ("candidate_indices", "sampler")}
                            | {"candidate_indices": indices.tolist(), "path": str(path),
@@ -151,11 +195,18 @@ def initialize(config_path: Path, site: str,
             "run_kind": run_kind,
             "likelihood_target": target.identity(),
             "source_config_sha256": config_sha256,
+            "source_manifest_sha256": route.get("source_manifest_sha256"),
+            "package_manifest_sha256": route.get("package_manifest_sha256"),
             "routing_sha256": sha256_file(output / "routing.json"),
             "score_cache_sha256": sha256_file(score_path),
         })
     summary = {"schema": "mcmc-calibration-initialization-v1", "site": site,
                "run_kind": run_kind,
+               "source_config_sha256": config_sha256,
+               "source_manifest_sha256": route.get("source_manifest_sha256"),
+               "source_manifest_path": route.get("source_manifest_path"),
+               "package_manifest_sha256": route.get("package_manifest_sha256"),
+               "package_manifest_path": route.get("package_manifest_path"),
                "sobol_seed": seed, "sobol_count": len(cache["physical"]),
                "sobol_prediction_sha256": sha256_file(cache_path),
                "score_cache_sha256": sha256_file(score_path),
@@ -178,8 +229,10 @@ def main() -> None:
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--site", required=True)
     parser.add_argument("--resume-cache-manifest", type=Path)
+    parser.add_argument("--source-manifest", type=Path)
     args = parser.parse_args()
-    report = initialize(args.config, args.site, args.resume_cache_manifest)
+    report = initialize(args.config, args.site, args.resume_cache_manifest,
+                        args.source_manifest)
     print(f"CALIBRATION_INITIALIZATION_PASS site={args.site} pool={report['pool_size']}", flush=True)
 
 

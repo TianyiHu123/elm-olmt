@@ -284,7 +284,19 @@ def main() -> None:
     parser.add_argument("--mode", choices=("probe", "choose"), required=True)
     parser.add_argument("--threads", type=int)
     parser.add_argument("--selection-output", type=Path)
+    parser.add_argument("--source-manifest", type=Path)
+    parser.add_argument("--attempt", type=int, default=1)
     args = parser.parse_args()
+    config = load_config(args.config)
+    if config.get("run_kind") == "production" and config.get("schema") == "mcmc-calibration-scientific-config-v2":
+        if args.mode != "probe" or args.threads != config["numerical_library_threads"] \
+                or args.source_manifest is None or args.selection_output is not None:
+            raise ValueError("production preflight requires the fixed numerical setting and submitted source")
+        from development.mcmc_optimization.slurm.iter015.preflight_production import run
+        report = run(args.config, args.site, args.source_manifest, args.attempt)
+        print(f"ITER015_PRODUCTION_PREFLIGHT_PASS site={args.site} "
+              f"evaluations={report['nonproposal_surrogate_evaluations']}", flush=True)
+        return
     if args.mode == "probe":
         if args.threads is None:
             raise ValueError("probe requires --threads")

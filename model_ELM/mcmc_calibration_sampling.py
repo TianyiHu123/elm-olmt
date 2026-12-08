@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import resource
 import time
 from pathlib import Path
 from typing import Any
 
 import emcee
 import numpy as np
+from threadpoolctl import threadpool_info, threadpool_limits
 
 from .mcmc_calibration_config import REPO, build_posterior
 from .mcmc_calibration_initialization import write_json_exclusive
@@ -27,6 +30,24 @@ def _read(path: Path) -> dict[str, Any]:
     return value
 
 
+def submitted_package_identity(config: dict[str, Any], source_manifest: Path) -> dict[str, str]:
+    """Bind the reviewed source list and exact submitted execution package."""
+    submitted = (Path(config["runtime_root"]) / "submitted").resolve()
+    source = source_manifest.resolve()
+    package = source.with_name("package.sha256")
+    if (not source.is_file() or not source.is_relative_to(submitted)
+            or source.parent == submitted or not package.is_file()
+            or not package.is_relative_to(submitted)):
+        raise ValueError("execution source/package manifests are outside submitted package")
+    return {
+        "execution_checksum_manifest_path": str(source),
+        "execution_checksum_manifest_sha256": sha256_file(source),
+        "execution_package_manifest_path": str(package),
+        "execution_package_manifest_sha256": sha256_file(package),
+        "execution_package_id": source.parent.name,
+    }
+
+
 def load_target_and_population(config: dict[str, Any], site: str, target_slot: int,
                                population_id: int) -> tuple[FixedLikelihoodTarget, Path, np.ndarray, dict]:
     if (site not in config["sites"] or target_slot not in (0, 1)
@@ -40,11 +61,43 @@ def load_target_and_population(config: dict[str, Any], site: str, target_slot: i
         raise ValueError("routing artifact changed after initialization")
     route = _read(route_path)
     expected_run_kind = config.get("run_kind", "historical_ppe1_production")
-    if (expected_run_kind == "integration_validation_fixture"
-            and (summary.get("run_kind") != expected_run_kind
-                 or route.get("run_kind") != expected_run_kind
-                 or route.get("source_config_sha256") != config.get("_validated_source_sha256"))):
-        raise ValueError("initialization fixture identity mismatch")
+    configured = config.get("schema") == "mcmc-calibration-scientific-config-v2"
+    if configured:
+        expected_sha = config["_validated_source_sha256"]
+        if (summary.get("site") != site or route.get("site") != site
+                or summary.get("run_kind") != expected_run_kind
+                or route.get("run_kind") != expected_run_kind
+                or route.get("source_config_sha256") != expected_sha
+                or summary.get("source_config_sha256", expected_sha) != expected_sha
+                or summary.get("sobol_prediction_sha256")
+                   != sha256_file(root / "sobol_predictions.npz")
+                or summary.get("score_cache_sha256")
+                   != sha256_file(root / "target_scores.npz")
+                or route.get("sobol_prediction_sha256")
+                   != summary["sobol_prediction_sha256"]
+                or summary.get("target_ids") != route.get("target_ids")):
+            raise ValueError("initialization scientific/run identity mismatch")
+        if expected_run_kind == "production":
+            origin_path = Path(summary.get("source_manifest_path") or "")
+            package_path = Path(summary.get("package_manifest_path") or "")
+            if (not origin_path.is_file()
+                    or not origin_path.resolve().is_relative_to(
+                        (Path(config["runtime_root"]) / "submitted").resolve())
+                    or summary.get("source_manifest_sha256")
+                       != sha256_file(origin_path)
+                    or route.get("source_manifest_sha256")
+                       != summary["source_manifest_sha256"]
+                    or route.get("source_manifest_path")
+                       != summary["source_manifest_path"]
+                    or not package_path.is_file()
+                    or package_path != origin_path.with_name("package.sha256")
+                    or summary.get("package_manifest_sha256")
+                       != sha256_file(package_path)
+                    or route.get("package_manifest_sha256")
+                       != summary["package_manifest_sha256"]
+                    or route.get("package_manifest_path")
+                       != summary["package_manifest_path"]):
+                raise ValueError("initialization submitted-source manifest mismatch")
     target_id = route["target_ids"][target_slot]
     if (target_slot == 0 and target_id not in ("L0", "L1")) or (target_slot == 1 and target_id != "W8"):
         raise ValueError("production target slot does not match frozen route")
@@ -53,9 +106,18 @@ def load_target_and_population(config: dict[str, Any], site: str, target_slot: i
     if (payload["routing_sha256"] != sha256_file(route_path)
             or payload["source_config_sha256"] != route["source_config_sha256"]):
         raise ValueError("immutable target source identity mismatch")
-    if expected_run_kind == "integration_validation_fixture" \
-            and payload.get("run_kind") != expected_run_kind:
-        raise ValueError("target fixture label mismatch")
+    if configured and (payload.get("run_kind") != expected_run_kind
+                       or payload.get("source_config_sha256") != expected_sha
+                       or (expected_run_kind == "production" and
+                           payload.get("source_manifest_sha256")
+                           != summary["source_manifest_sha256"])
+                       or (expected_run_kind == "production" and
+                           payload.get("package_manifest_sha256")
+                           != summary["package_manifest_sha256"])
+                       or payload.get("score_cache_sha256")
+                       != summary["score_cache_sha256"]
+                       or payload.get("site") != site):
+        raise ValueError("target scientific/run identity mismatch")
     identity = payload["likelihood_target"]
     target = FixedLikelihoodTarget(target_id, identity["gpp_rho"], identity["sr_rho"])
     if target.identity() != identity:
@@ -64,16 +126,25 @@ def load_target_and_population(config: dict[str, Any], site: str, target_slot: i
         raise ValueError("configured population inventory mismatch")
     population = summary["populations"][population_id]
     population_path = Path(population["path"])
+    if configured and (population.get("population_id") != population_id
+                       or not population_path.resolve().is_relative_to(root.resolve())):
+        raise ValueError("population path or index is outside configured initialization")
     if population["sha256"] != sha256_file(population_path):
         raise ValueError("population payload identity mismatch")
     with np.load(population_path, allow_pickle=False) as values:
         sampler = np.asarray(values["sampler"], dtype=np.float64)
         physical = np.asarray(values["physical"], dtype=np.float64)
-        if expected_run_kind == "integration_validation_fixture" and (
+        if configured and (
             str(values["run_kind"]) != expected_run_kind
             or str(values["source_config_sha256"]) != config["_validated_source_sha256"]
+            or (expected_run_kind == "production" and
+                str(values["source_manifest_sha256"])
+                != summary["source_manifest_sha256"])
+            or (expected_run_kind == "production" and
+                str(values["package_manifest_sha256"])
+                != summary["package_manifest_sha256"])
         ):
-            raise ValueError("population fixture label mismatch")
+            raise ValueError("population scientific/run identity mismatch")
     if (sampler.shape != (config["walkers"], 18)
             or physical.shape != (config["walkers"], 18)
             or not np.all(np.isfinite(sampler))):
@@ -85,7 +156,18 @@ def load_target_and_population(config: dict[str, Any], site: str, target_slot: i
 
 def sampler_identity(config: dict[str, Any], *, site: str, target: FixedLikelihoodTarget,
                      target_path: Path, population_path: Path, summary_path: Path,
-                     seed: int, run_id: str, chain_role: str, threads: int) -> dict[str, Any]:
+                     seed: int, run_id: str, chain_role: str, threads: int,
+                     source_manifest: Path | None = None,
+                     run_kind: str | None = None,
+                     target_slot: int | None = None,
+                     population_id: int | None = None) -> dict[str, Any]:
+    if config.get("schema") == "mcmc-calibration-scientific-config-v2":
+        return _configured_sampler_identity(
+            config, site=site, target=target, target_path=target_path,
+            population_path=population_path, summary_path=summary_path,
+            seed=seed, run_id=run_id, chain_role=chain_role, threads=threads,
+            source_manifest=source_manifest, run_kind=run_kind,
+            target_slot=target_slot, population_id=population_id)
     if threads not in (1, 2, 4):
         raise ValueError("unapproved production thread setting")
     prior = Prior18.from_directory("ppe1", config["_scientific"]["ppe1_root"])
@@ -157,7 +239,12 @@ def validate_chain(run: Path, posterior: Any, *, steps: int, target: FixedLikeli
 
 
 def sample_production(config: dict[str, Any], *, site: str, task: int,
-                      threads: int, attempt: int = 1) -> dict[str, Any]:
+                      threads: int, attempt: int = 1,
+                      source_manifest: Path | None = None) -> dict[str, Any]:
+    if config.get("schema") == "mcmc-calibration-scientific-config-v2":
+        return _sample_configured_production(
+            config, site=site, task=task, threads=threads,
+            attempt=attempt, source_manifest=source_manifest)
     if config.get("run_kind") == "integration_validation_fixture":
         raise ValueError("integration fixture cannot enter production sampling")
     if not 0 <= task < 12 or not 1 <= attempt <= 2:
@@ -194,6 +281,268 @@ def sample_production(config: dict[str, Any], *, site: str, task: int,
                    "population_id": population_id, "seed": seed, "attempt": attempt,
                    "threads": threads, "completed": final})
     write_json_exclusive(run / "sample_report.json", report)
+    return report
+
+
+def _verified_threads(config: dict[str, Any], threads: int) -> list[dict[str, Any]]:
+    if threads != config["numerical_library_threads"]:
+        raise ValueError("numerical-library threads differ from approved configuration")
+    names = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+             "NUMEXPR_NUM_THREADS")
+    if any(os.environ.get(name) != str(threads) for name in names):
+        raise ValueError("numerical-library thread environment differs from configuration")
+    pools = threadpool_info()
+    if not pools or any(pool.get("num_threads") != threads for pool in pools):
+        raise RuntimeError("actual numerical-library thread pool differs from configuration")
+    return pools
+
+
+def _configured_sampler_identity(
+    config: dict[str, Any], *, site: str, target: FixedLikelihoodTarget,
+    target_path: Path, population_path: Path, summary_path: Path,
+    seed: int, run_id: str, chain_role: str, threads: int,
+    source_manifest: Path | None, run_kind: str | None,
+    target_slot: int | None, population_id: int | None,
+) -> dict[str, Any]:
+    if (run_kind not in ("production", "production_validation")
+            or target_slot not in (0, 1)
+            or population_id is None
+            or not 0 <= population_id < config["populations"]
+            or site not in config["sites"]
+            or threads != config["numerical_library_threads"]):
+        raise ValueError("configured sampler identity is outside approved scope")
+    if source_manifest is None:
+        raise ValueError("configured sampler requires submitted source manifest")
+    package_identity = submitted_package_identity(config, source_manifest)
+    prior = Prior18.from_directory(config["prior"]["prior_id"],
+                                   config["prior"]["design_root"])
+    summary = _read(summary_path)
+    gamma = 0.5 * 2.38 / math.sqrt(2.0 * len(prior.names))
+    return {
+        "run_id": run_id, "site": site, "site_index": config["site_indices"][site],
+        "iteration_id": config["iteration_id"],
+        "production_authority_id": config["production_authority_id"],
+        "chain_role": chain_role, "run_kind": run_kind,
+        "scientific_configuration_sha256": config["_validated_source_sha256"],
+        "prior_id": prior.prior_id, "parameter_names": list(prior.names),
+        "posterior_target_sha256": sha256_file(target_path),
+        "pool_sha256": sha256_file(summary_path),
+        "walker_sha256": sha256_file(population_path),
+        "walker_coordinates_sha256": sha256_file(population_path),
+        "initialization_source_manifest_sha256": summary["source_manifest_sha256"],
+        "initialization_package_manifest_sha256": summary["package_manifest_sha256"],
+        "emcee_version": emcee.__version__,
+        "move_configuration": {
+            "DEMove": {"weight": 0.5, "sigma": 1e-5, "gamma0": gamma},
+            "DESnookerMove": {"weight": 0.5, "gammas": 1.7,
+                              "implementation": "repository_corrected_upstream_946e6642"},
+        },
+        "seed": seed, "nwalkers": config["walkers"], "ndim": len(prior.names),
+        "target_slot": target_slot, "population_id": population_id,
+        "steps": config["steps"] if run_kind == "production" else 8,
+        "checkpoints": config["checkpoints"] if run_kind == "production" else [4, 8],
+        "retained_steps": config["retained_steps"],
+        "coordinate_system_id": config["coordinate"]["coordinate_system_id"],
+        "boundary_event_policy": True,
+        "geometry_source_sha256": sha256_file(REPO / "model_ELM/mcmc_ppe2_sampler_geometry.py"),
+        "sampler_source_sha256": sha256_file(REPO / "model_ELM/mcmc_three_stage_sampler.py"),
+        "posterior_source_sha256": sha256_file(REPO / "model_ELM/mcmc_three_stage_posterior.py"),
+        "corrected_move_source_sha256": sha256_file(REPO / "model_ELM/mcmc_corrected_de_snooker.py"),
+        "numerical_policy_sha256": config["coordinate"]["numerical_policy_sha256"],
+        **package_identity,
+        "release_manifest_sha256": config["surrogate"]["release_manifest_sha256"],
+        "surrogate_catalog_sha256": config["surrogate"]["catalog_sha256"],
+        "snapshot_sha256": config["surrogate"]["snapshot_sha256"],
+        "split_sha256": config["surrogate"]["split_sha256"],
+        "uncertainty_handoff_sha256": config["surrogate"]["uncertainty_handoff_sha256"],
+        "inference_implementation_id": config["surrogate"]["implementation_id"],
+        "inference_adapter_source_sha256": sha256_file(
+            REPO / "model_ELM/mcmc_general_coupled_adapter.py"),
+        "observation_release_id": config["observation"]["release_id"],
+        "observation_manifest_sha256": config["observation"]["release_manifest_sha256"],
+        "population_path": str(population_path),
+        "likelihood_target_id": target.target_id,
+        "numerical_library_threads": threads,
+        "allocated_cpus_per_task": config["cpus_per_task"],
+    }
+
+
+def _configured_task(config: dict[str, Any], task: int) -> tuple[str, int, int]:
+    per_site = 2 * config["populations"]
+    if not 0 <= task < len(config["sites"]) * per_site:
+        raise ValueError("global production array task outside configured mapping")
+    site = config["sites"][task // per_site]
+    target_slot, population_id = divmod(task % per_site, config["populations"])
+    return site, target_slot, population_id
+
+
+def _run_configured_blocks(
+    config: dict[str, Any], *, posterior: Any, initial: np.ndarray,
+    run: Path, identity: dict[str, Any], checkpoints: list[int],
+    interval: int, threads: int, resume_first: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    with threadpool_limits(limits=threads):
+        pools_before = _verified_threads(config, threads)
+        for index, checkpoint in enumerate(checkpoints):
+            run_sampler_block(
+                posterior=posterior, initial_sampler_coordinates=initial,
+                run_directory=run, identity=identity, target_iteration=checkpoint,
+                checkpoint_interval=interval,
+                resume=resume_first or index > 0, move_id="M3")
+        pools_after = _verified_threads(config, threads)
+    return pools_before, pools_after
+
+
+def _sample_configured_production(
+    config: dict[str, Any], *, site: str | None, task: int,
+    threads: int, attempt: int, source_manifest: Path | None,
+) -> dict[str, Any]:
+    if config["run_kind"] != "production":
+        raise ValueError("production sampler requires production configuration")
+    mapped_site, target_slot, population_id = _configured_task(config, task)
+    if site is not None and site != mapped_site:
+        raise ValueError("site argument differs from configured array task")
+    if not 1 <= attempt <= config["maximum_production_leaf_retries"] + 1:
+        raise ValueError("production attempt exceeds leaf retry limit")
+    target, population_path, initial, metadata = load_target_and_population(
+        config, mapped_site, target_slot, population_id)
+    posterior = build_posterior(config, mapped_site, target)
+    if not np.all(posterior.prior.support_mask(metadata["physical"])):
+        raise ValueError("starting physical population violates configured support")
+    site_index = config["site_indices"][mapped_site]
+    seed = config["sampler_seed_base"] + 1000 * site_index + 100 * target_slot + population_id
+    run_id = (f"{config['iteration_id']}_{mapped_site.lower()}_"
+              f"{target.target_id.lower()}_p{population_id}_attempt_{attempt:03d}")
+    identity = sampler_identity(
+        config, site=mapped_site, target=target, target_path=metadata["target_path"],
+        population_path=population_path,
+        summary_path=Path(config["runtime_root"]) / "initialization" / mapped_site
+                     / "initialization.json",
+        seed=seed, run_id=run_id, chain_role=f"{config['iteration_id']}_production",
+        threads=threads, source_manifest=source_manifest, run_kind="production",
+        target_slot=target_slot, population_id=population_id)
+    run = (Path(config["runtime_root"]) / "runs" / mapped_site / target.target_id
+           / f"population_{population_id}" / f"attempt_{attempt:03d}")
+    pools_before, pools_after = _run_configured_blocks(
+        config, posterior=posterior, initial=initial, run=run,
+        identity=identity, checkpoints=config["checkpoints"],
+        interval=config["checkpoints"][0], threads=threads)
+    report = validate_chain(run, posterior, steps=config["steps"], target=target,
+                            walkers=config["walkers"])
+    final = finalize_sampler_run(run, decision=f"{config['iteration_id']}_production_complete")
+    report.update({"site": mapped_site, "task": task, "target_slot": target_slot,
+                   "population_id": population_id, "seed": seed, "attempt": attempt,
+                   "threads": threads, "thread_pools_before": pools_before,
+                   "thread_pools_after": pools_after,
+                   "scientific_configuration_sha256": config["_validated_source_sha256"],
+                   "execution_package_manifest_sha256":
+                       identity["execution_package_manifest_sha256"],
+                   "run_kind": "production", "completed": final})
+    write_json_exclusive(run / "sample_report.json", report)
+    return report
+
+
+def sample_production_validation(
+    config: dict[str, Any], *, task: int, threads: int,
+    source_manifest: Path, attempt: int = 1,
+) -> dict[str, Any]:
+    """Exercise the production sampler and identity on eight bounded pairs."""
+    if (config.get("run_kind") != "production"
+            or not 0 <= task < len(config["sites"]) * 2
+            or not 1 <= attempt <= config["shared_retry_submissions"] + 1):
+        raise ValueError("production-path validation task or attempt outside contract")
+    site = config["sites"][task // 2]
+    target_slot = task % 2
+    population_id = 0
+    target, population_path, initial, metadata = load_target_and_population(
+        config, site, target_slot, population_id)
+    posterior = build_posterior(config, site, target)
+    posterior.run_kind = "production_validation"
+    if not np.all(posterior.prior.support_mask(metadata["physical"])):
+        raise ValueError("validation starting population violates configured support")
+    seed = (config["sampler_seed_base"] + 1000 * config["site_indices"][site]
+            + 100 * target_slot + population_id)
+    run_id = (f"{config['iteration_id']}_{site.lower()}_"
+              f"{target.target_id.lower()}_p{population_id}_validation_{attempt:03d}")
+    identity = sampler_identity(
+        config, site=site, target=target, target_path=metadata["target_path"],
+        population_path=population_path,
+        summary_path=Path(config["runtime_root"]) / "initialization" / site
+                     / "initialization.json",
+        seed=seed, run_id=run_id,
+        chain_role=f"{config['iteration_id']}_production_path_validation",
+        threads=threads, source_manifest=source_manifest,
+        run_kind="production_validation", target_slot=target_slot,
+        population_id=population_id)
+    root = (Path(config["runtime_root"]) / "validation" / "production_path"
+            / site / target.target_id / f"attempt_{attempt:03d}")
+    full = root / "uninterrupted"
+    restart = root / "restart"
+    def artifact_bytes(directory: Path) -> dict[str, int]:
+        files = [path for path in directory.rglob("*") if path.is_file()]
+        return {
+            "total": sum(path.stat().st_size for path in files),
+            "ledger": (directory / "proposal_ledger.jsonl").stat().st_size,
+            "backend": (directory / "active_backend.h5").stat().st_size,
+            "checkpoints": sum(path.stat().st_size for path in files
+                               if "checkpoints" in path.parts),
+        }
+    started = time.perf_counter()
+    full_pools_before, full_pools_after = _run_configured_blocks(
+        config, posterior=posterior, initial=initial, run=full, identity=identity,
+        checkpoints=[8], interval=4, threads=threads)
+    full_seconds = time.perf_counter() - started
+    started = time.perf_counter()
+    split_pools_before, split_pools_after = _run_configured_blocks(
+        config, posterior=posterior, initial=initial, run=restart, identity=identity,
+        checkpoints=[4], interval=4, threads=threads)
+    rejected = _reject_incompatible_restarts(
+        posterior=posterior, initial=initial, run=restart, identity=identity)
+    _, split_pools_after = _run_configured_blocks(
+        config, posterior=posterior, initial=initial, run=restart, identity=identity,
+        checkpoints=[8], interval=4, threads=threads, resume_first=True)
+    split_seconds = time.perf_counter() - started
+    comparison = compare_restart(full, restart, walkers=config["walkers"])
+    full_report = validate_chain(full, posterior, steps=8, target=target,
+                                 walkers=config["walkers"])
+    split_report = validate_chain(restart, posterior, steps=8, target=target,
+                                  walkers=config["walkers"])
+    if (full_report["proposals"] != config["walkers"] * 8
+            or split_report["proposals"] != config["walkers"] * 8):
+        raise RuntimeError("production-path fixture proposal accounting mismatch")
+    full_close = finalize_sampler_run(
+        full, decision=f"{config['iteration_id']}_validation_uninterrupted_complete")
+    split_close = finalize_sampler_run(
+        restart, decision=f"{config['iteration_id']}_validation_restart_complete")
+    full_bytes = artifact_bytes(full)
+    restart_bytes = artifact_bytes(restart)
+    report = {
+        "schema": "mcmc-production-path-validation-v1",
+        "run_kind": "production_validation", "site": site, "task": task,
+        "target_slot": target_slot, "population_id": population_id,
+        "target": target.identity(), "seed": seed, "attempt": attempt,
+        "scientific_configuration_sha256": config["_validated_source_sha256"],
+        "source_manifest_sha256": sha256_file(source_manifest),
+        "execution_package_manifest_sha256":
+            identity["execution_package_manifest_sha256"],
+        "identity_rejections": rejected, "comparison": comparison,
+        "uninterrupted": full_report, "restart": split_report,
+        "fixture_proposals": 2 * config["walkers"] * 8,
+        "nonproposal_startup_surrogate_evaluations": 2 * config["walkers"],
+        "uninterrupted_seconds": full_seconds,
+        "restart_seconds": split_seconds,
+        "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        "uninterrupted_artifact_bytes": full_bytes,
+        "restart_artifact_bytes": restart_bytes,
+        "thread_pools": {
+            "uninterrupted_before": full_pools_before,
+            "uninterrupted_after": full_pools_after,
+            "restart_before": split_pools_before,
+            "restart_after": split_pools_after,
+        },
+        "completed": {"uninterrupted": full_close, "restart": split_close},
+    }
+    write_json_exclusive(root / "fixture_report.json", report)
     return report
 
 
@@ -362,7 +711,7 @@ def sample_integration_fixture(config: dict[str, Any], *, site: str, task: int,
     return report
 
 
-def compare_restart(full: Path, split: Path) -> dict[str, Any]:
+def compare_restart(full: Path, split: Path, *, walkers: int = 64) -> dict[str, Any]:
     left = emcee.backends.HDFBackend(str(full / "active_backend.h5"), read_only=True)
     right = emcee.backends.HDFBackend(str(split / "active_backend.h5"), read_only=True)
     if left.iteration != 8 or right.iteration != 8:
@@ -375,7 +724,7 @@ def compare_restart(full: Path, split: Path) -> dict[str, Any]:
         raise RuntimeError("restart fixture RNG state differs")
     if sha256_file(full / "proposal_ledger.jsonl") != sha256_file(split / "proposal_ledger.jsonl"):
         raise RuntimeError("restart fixture proposal ledger differs")
-    return {"steps": 8, "walkers": 64, "proposals_per_path": 512,
+    return {"steps": 8, "walkers": walkers, "proposals_per_path": walkers * 8,
             "ledger_sha256": sha256_file(full / "proposal_ledger.jsonl")}
 
 

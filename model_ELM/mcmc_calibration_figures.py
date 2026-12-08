@@ -283,8 +283,14 @@ def plot_site(*, site: str, output: Path, posterior: Any,
         diagnostic = route["flux_diagnostics"][variable]
         early = [row["lag1"] for row in diagnostic["state_estimates"]]
         late = [row["lag1"] for row in diagnostic["assessment"]]
+        frozen_harmonic_assessment = (
+            diagnostic.get("diagnostic_processing") == "same_estimation_harmonic_v1"
+            or (bool(diagnostic["assessment"])
+                and all("detrended_residual_lag1" in row
+                        and row["detrended_residual_lag1"] == row.get("lag1")
+                        for row in diagnostic["assessment"])))
         assessment_label = ("assessment detrended with frozen estimation harmonic"
-                            if diagnostic.get("diagnostic_processing") == "same_estimation_harmonic_v1"
+                            if frozen_harmonic_assessment
                             else "assessment raw (historical)")
         for position, values, label in ((0, early, "estimation detrended"),
                                         (1, late, assessment_label)):
@@ -341,6 +347,13 @@ def plot_cross_site(*, output: Path, sites: list[str],
     # F07: cross-site receiving errors beside local balance reference.
     fig, axes = plt.subplots(1, len(sites), figsize=(6*len(sites), 4.5), constrained_layout=True)
     axes = np.atleast_1d(axes)
+    all_errors = [np.asarray(site_products[site]["local_reference_errors"], dtype=float)
+                  for site in sites]
+    all_errors.extend(np.asarray(row["errors"], dtype=float) for row in transfer)
+    common_max = max(float(np.max(values)) for values in all_errors)
+    if not np.isfinite(common_max) or common_max <= 0:
+        raise ValueError("F07 requires finite positive common-error scale")
+    image = None
     for axis, receiving in zip(axes, sites):
         rows = [row for row in transfer if row["receiving_site"] == receiving]
         local = site_products[receiving]["local_reference_errors"]
@@ -351,12 +364,14 @@ def plot_cross_site(*, output: Path, sites: list[str],
             continue
         labels = ["local balance"] + [row["source_candidate_id"] for row in rows]
         matrix = np.asarray([local] + [row["errors"] for row in rows], dtype=float)
-        image = axis.imshow(matrix, aspect="auto", cmap="viridis")
+        image = axis.imshow(matrix, aspect="auto", cmap="viridis",
+                            vmin=0.0, vmax=common_max)
         axis.set(xticks=range(4), xticklabels=["GPP", "SR", "C", "N"],
                  yticks=range(len(labels)), yticklabels=labels,
                  title=f"Receiving site {receiving}")
-        fig.colorbar(image, ax=axis, label="Common standardized error")
-    fig.suptitle("F07: available cross-site transfer versus local fit")
+    if image is not None:
+        fig.colorbar(image, ax=axes.tolist(), label="Common standardized error; shared 0-to-max scale")
+    fig.suptitle("F07: available cross-site transfer versus local fit; shared error scale")
     _save(fig, output / "F07_transferability", fixture=fixture)
     # F11: chain movement, terminal cross-population spread and measured threading.
     fig, axes = plt.subplots(3, len(sites), figsize=(6*len(sites), 11), constrained_layout=True)

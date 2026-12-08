@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,7 @@ from model_ELM.mcmc_calibration_config import build_posterior, load_config
 from model_ELM.mcmc_calibration_figures import plot_cross_site
 from model_ELM.mcmc_calibration_initialization import write_json_exclusive
 from model_ELM.mcmc_calibration_science import common_metrics, predict_unique
+from model_ELM.mcmc_calibration_sampling import submitted_package_identity
 from model_ELM.mcmc_calibration_synthesis import write_site_supplements
 from model_ELM.mcmc_calibration_derived import outcome_summary
 from model_ELM.mcmc_three_stage_artifacts import sha256_file
@@ -28,6 +30,174 @@ def _number(value: float | None) -> str:
 def _finite_median(values) -> float | None:
     finite = [float(value) for value in values if value is not None and np.isfinite(value)]
     return float(np.median(finite)) if finite else None
+
+
+def _ppe2_hypotheses(config: dict, products: dict, transfers: list[dict]) -> dict:
+    """Predeclared eight-question PPE2 assessment with bounded comparisons."""
+    historical_path = Path(
+        "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/"
+        "iter012_reusable_pipeline_production/summary.md")
+    historical_sha = "db99f07772facb1e42baf3be9d1190e4fdd98b69a27b613ef7d77515e5af1718"
+    if sha256_file(historical_path) != historical_sha:
+        raise RuntimeError("archived PPE1 comparison summary changed")
+    ppe1 = {
+        "ABBY": {"winner_errors": [0.445, 1.732, 0.334, 0.105],
+                 "winner_sr_signed_bias": -2.0053586955691958,
+                 "winner_predicted_cn_ratio": 11.254, "observed_cn_ratio": 13.940},
+        "JERC": {"winner_errors": [0.570, 0.627, 0.067, 0.038],
+                 "winner_predicted_cn_ratio": 12.966, "observed_cn_ratio": 12.195},
+    }
+    coverage = {"ABBY": {"SR_above_development_P95_percent": 82.5},
+                "JERC": {"SR_below_development_P05_percent": 49.4},
+                "OSBS": {"SR_below_development_P05_percent": 100.0},
+                "SOAP": {"SR_above_development_P95_percent": 97.1}}
+    chosen = {}
+    for site, product in products.items():
+        candidates = product["candidate_inventory"]["candidates"]
+        winner = product["selection"]["site_balanced_winner"]
+        index = next(i for i, row in enumerate(candidates) if row["candidate_id"] == winner)
+        metric_path = (Path(config["runtime_root"]) / "products" / site
+                       / "candidate_metrics.npz")
+        with np.load(metric_path, allow_pickle=False) as stored:
+            chosen[site] = {
+                "candidate_id": winner,
+                "four_errors": np.asarray(stored["errors"][index], dtype=float).tolist(),
+                "gpp_signed_bias": float(stored["gpp_signed_bias"][index]),
+                "sr_signed_bias": float(stored["sr_signed_bias"][index]),
+                "predicted_cn_ratio": float(stored["predicted_cn_ratio"][index]),
+                "observed_cn_ratio": float(stored["observed_cn_ratio"]),
+                "best_per_observable_explored_error": np.min(
+                    np.asarray(stored["errors"], dtype=float), axis=0).tolist(),
+            }
+    nearest = {site: product["ppe2_development_domain"]["selected_candidate_nearest_development"]
+               for site, product in products.items()}
+    diagnostic = {}
+    for site, product in products.items():
+        members = product["ppe2_development_domain"]["members"]
+        diagnostic[site] = {
+            "members": len(members),
+            "median_gpp_rmse": float(np.median([
+                row["surrogate_vs_existing_ELM_flux"]["gpp"]["rmse"] for row in members])),
+            "median_sr_rmse": float(np.median([
+                row["surrogate_vs_existing_ELM_flux"]["sr"]["rmse"] for row in members])),
+            "max_selected_prior_unit_nearest_distance": max(
+                row["prior_unit_rms_distance"] for row in nearest[site]),
+        }
+    boundary = {}
+    for site, product in products.items():
+        examined = sum(row["boundary_events"]["examined_proposals"]
+                       for row in product["runs"])
+        saturated = sum(row["boundary_events"]["unit_saturation_events"]
+                        for row in product["runs"])
+        mapped = sum(row["boundary_events"]["physical_mapping_rejection_events"]
+                     for row in product["runs"])
+        boundary[site] = {
+            "examined_proposals": examined, "unit_saturation_events": saturated,
+            "physical_mapping_rejection_events": mapped,
+            "max_parameter_boundary_occupancy_01": max(
+                max(row["boundary_occupancy_01"]) for row in product["runs"]),
+        }
+    transfer_comparison = {
+        "directed_evaluations": len(transfers),
+        "receiving_four_error_wins_vs_local_balanced": sum(
+            all(float(error) <= float(local) for error, local in zip(
+                row["errors"], row["local_reference_errors"], strict=True))
+            for row in transfers),
+    }
+    questions = [
+        {"number": 1, "question": "PPE2 expansion versus PPE1 at ABBY/JERC",
+         "evidence": {"archived_PPE1": ppe1, "PPE2_explored": {
+             site: chosen[site] for site in ("ABBY", "JERC")}},
+         "assessment": "Compare four common errors and explored minima; different priors and surrogate releases prevent a causal feasible-space proof."},
+        {"number": 2, "question": "Persistent ABBY SR underestimate",
+         "evidence": {"PPE1_SR_bias": ppe1["ABBY"]["winner_sr_signed_bias"],
+                      "PPE2_SR_bias": chosen["ABBY"]["sr_signed_bias"],
+                      "PPE2_SR_standardized_RMS": chosen["ABBY"]["four_errors"][1],
+                      "empirical_development_coverage": coverage["ABBY"]},
+         "assessment": "A smaller negative bias is descriptive improvement; absolute SR error and ensemble coverage remain separate limits."},
+        {"number": 3, "question": "SOAP opposing GPP/SR discrepancies",
+         "evidence": {"PPE2_winner": chosen["SOAP"],
+                      "empirical_development_coverage": coverage["SOAP"]},
+         "assessment": "Use both signed biases and standardized errors; the DT-only GPP uncertainty is a fixed heuristic."},
+        {"number": 4, "question": "OSBS local PPE2 training-domain support",
+         "evidence": {"empirical_development_coverage": coverage["OSBS"],
+                      "bounded_existing_ELM_vs_surrogate": diagnostic["OSBS"],
+                      "selected_nearest_development": nearest["OSBS"]},
+         "assessment": "The 32 development members span low/high existing-ELM SR; this does not validate every calibrated tail vector or justify a new extrapolation filter."},
+        {"number": 5, "question": "C/N stoichiometric limitations",
+         "evidence": {"PPE1_ABBY_JERC": ppe1,
+                      "PPE2_selected_ratios": {site: {
+                          "predicted": row["predicted_cn_ratio"],
+                          "observed": row["observed_cn_ratio"]}
+                          for site, row in chosen.items()}},
+         "assessment": "Judge ratios together with marginal C/N errors and fixed joint covariance; numerical agreement at a selected vector is not structural resolution."},
+        {"number": 6, "question": "Scientifically qualified parameter families",
+         "evidence": {site: {"family_count": product["report"]["family_count"],
+                             "family_partition_eligible": product["report"]["family_partition_eligible"]}
+                      for site, product in products.items()},
+         "assessment": "Apply the unchanged six-population qualification; descriptive clusters do not imply posterior modes."},
+        {"number": 7, "question": "Cross-site parameter transfer",
+         "evidence": transfer_comparison,
+         "assessment": "Receiving-site errors use receiving uncertainty and local balanced references; directed evaluations do not establish universal parameters."},
+        {"number": 8, "question": "PPE2 coordinate-boundary rejection effect",
+         "evidence": boundary,
+         "assessment": "Report event counts and prior-unit occupancy; the endpoint-rejection policy remains fixed and causal exploration impact is not inferred from counts alone."},
+    ]
+    improved = {site: sum(new < old for new, old in zip(
+        chosen[site]["four_errors"], ppe1[site]["winner_errors"], strict=True))
+        for site in ("ABBY", "JERC")}
+    questions[0]["conclusion"] = (
+        f"Explored balanced PPE2 winners improve {improved['ABBY']}/4 ABBY and "
+        f"{improved['JERC']}/4 JERC standardized errors versus archived PPE1 winners; "
+        "feasible-space expansion remains unresolved under differing surrogate/prior contexts.")
+    abby_bias = chosen["ABBY"]["sr_signed_bias"]
+    questions[1]["conclusion"] = (
+        f"ABBY SR signed bias is {abby_bias:.3f} versus archived PPE1 "
+        f"{ppe1['ABBY']['winner_sr_signed_bias']:.3f}; "
+        + ("its magnitude is smaller." if abs(abby_bias) < abs(ppe1["ABBY"]["winner_sr_signed_bias"])
+           else "its magnitude is not smaller."))
+    soap = chosen["SOAP"]
+    questions[2]["conclusion"] = (
+        f"SOAP selected GPP/SR signed biases are {soap['gpp_signed_bias']:.3f}/"
+        f"{soap['sr_signed_bias']:.3f}; "
+        + ("opposing signs persist." if soap["gpp_signed_bias"] * soap["sr_signed_bias"] < 0
+           else "opposing signed biases are absent at this selected vector."))
+    questions[3]["conclusion"] = (
+        "OSBS 100% below-P05 SR coverage is an empirical ensemble statistic; "
+        f"32 development ELM/surrogate comparisons have median SR RMSE "
+        f"{diagnostic['OSBS']['median_sr_rmse']:.3f}. "
+        "Selected-tail surrogate accuracy versus ELM remains unresolved.")
+    ratios = {}
+    for site in ("ABBY", "JERC"):
+        old = abs(math.log(ppe1[site]["winner_predicted_cn_ratio"] /
+                           ppe1[site]["observed_cn_ratio"]))
+        new = abs(math.log(chosen[site]["predicted_cn_ratio"] /
+                           chosen[site]["observed_cn_ratio"]))
+        ratios[site] = "smaller" if new < old else "not smaller"
+    questions[4]["conclusion"] = (
+        f"Selected log C:N ratio discrepancy is {ratios['ABBY']} at ABBY and "
+        f"{ratios['JERC']} at JERC versus archived PPE1; joint stock and covariance "
+        "limits remain in site products.")
+    qualified = {site: product["report"]["family_count"] for site, product in products.items()}
+    questions[5]["conclusion"] = (
+        f"Frozen family gates qualify {qualified}; this describes explored candidates only.")
+    questions[6]["conclusion"] = (
+        f"{transfer_comparison['receiving_four_error_wins_vs_local_balanced']} of "
+        f"{transfer_comparison['directed_evaluations']} directed vectors are no worse than "
+        "the receiving local balanced winner in all four errors; transfer remains site specific.")
+    total_events = sum(row["unit_saturation_events"]
+                       + row["physical_mapping_rejection_events"]
+                       for row in boundary.values())
+    questions[7]["conclusion"] = (
+        f"{total_events} unit-saturation or physical-mapping events were recorded; "
+        "event and occupancy rates are descriptive, with no counterfactual exploration run.")
+    return {"schema": "mcmc-iter015-eight-hypothesis-assessment-v1",
+            "PPE1_reference_summary": str(historical_path),
+            "PPE1_reference_summary_sha256": historical_sha,
+            "Iter014_empirical_development_SR_coverage": coverage,
+            "PPE2_bounded_domain_diagnostic": diagnostic,
+            "questions": questions,
+            "interpretation": "empirical_ensemble_coverage_not_physical_support_boundary"}
 
 
 def _transfer_sources(product: dict, maximum: int = 3) -> list[dict]:
@@ -115,22 +285,101 @@ def _fixture_performance(root: Path, site: str, config: dict) -> dict:
             "interpretation": "diagnostic_benchmark_not_production_thread_selection"}
 
 
-def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
+def _production_performance(root: Path, site: str, config: dict) -> dict:
+    records = []
+    for target_id in _read(root / "initialization" / site / "routing.json")["target_ids"]:
+        attempts = sorted((root / "validation" / "production_path" / site / target_id)
+                          .glob("attempt_*/fixture_report.json"))
+        accepted = []
+        for path in attempts:
+            row = _read(path)
+            if (row.get("run_kind") == "production_validation"
+                    and row.get("site") == site
+                    and row.get("target", {}).get("target_id") == target_id
+                    and row.get("scientific_configuration_sha256")
+                       == config["_validated_source_sha256"]
+                    and row.get("comparison", {}).get("steps") == 8
+                    and row.get("fixture_proposals") == 2 * config["walkers"] * 8
+                    and len(row.get("identity_rejections", [])) == 8):
+                accepted.append(row)
+        if len(accepted) != 1:
+            raise RuntimeError(f"{site}/{target_id} needs one accepted production-path fixture")
+        records.append(accepted[0])
+    return {
+        "measurement": "accepted_four_thread_eight_step_production_path_seconds",
+        "threads": config["numerical_library_threads"],
+        "median_end_to_end_seconds": {
+            str(config["numerical_library_threads"]): float(np.median(
+                [row["uninterrupted_seconds"] for row in records]))},
+        "fixture_report_sha256": {
+            row["target"]["target_id"]: sha256_file(
+                root / "validation" / "production_path" / site
+                / row["target"]["target_id"]
+                / f"attempt_{row['attempt']:03d}" / "fixture_report.json")
+            for row in records},
+        "interpretation": "fixed_accepted_setting_not_thread_selection",
+    }
+
+
+def synthesize(config_path: Path, *, attempt: int = 1,
+               source_manifest: Path | None = None) -> dict:
     config = load_config(config_path)
     fixture = config.get("run_kind") == "integration_validation_fixture"
-    if fixture and not 1 <= attempt <= config["shared_retry_submissions"] + 1:
+    configured = config.get("schema") == "mcmc-calibration-scientific-config-v2"
+    if configured and not 1 <= attempt <= config["shared_retry_submissions"] + 1:
         raise ValueError("synthesis attempt is outside the approved retry scope")
+    source_hash = None
+    package_identity = None
+    if configured:
+        submitted = (Path(config["runtime_root"]) / "submitted").resolve()
+        if (source_manifest is None or not source_manifest.is_file()
+                or not source_manifest.resolve().is_relative_to(submitted)):
+            raise ValueError("configured synthesis requires submitted source manifest")
+        package_identity = submitted_package_identity(config, source_manifest)
+        source_hash = package_identity["execution_checksum_manifest_sha256"]
+    stage_identity = ({"scientific_configuration_sha256": config["_validated_source_sha256"],
+                       "execution_checksum_manifest_sha256": source_hash,
+                       "execution_package_manifest_sha256":
+                           package_identity["execution_package_manifest_sha256"]}
+                      if configured else {})
     sites = config["sites"]
     if not sites or len(set(sites)) != len(sites):
         raise ValueError("synthesis requires distinct configured sites")
     root = Path(config["runtime_root"])
     output_root = (root / "integration" / "synthesis" / f"attempt_{attempt:03d}"
-                   if fixture else root)
+                   if fixture else root / "synthesis" / f"attempt_{attempt:03d}"
+                   if configured else root)
     products = {}
     for site in sites:
         directory = root / "products" / site
-        if fixture and not directory.is_dir():
-            raise RuntimeError(f"unpublished or missing fixture post-processing product: {site}")
+        if configured and not directory.is_dir():
+            raise RuntimeError(f"unpublished or missing configured post-processing product: {site}")
+        if configured and not fixture:
+            manifest = _read(directory / "product_manifest.json")
+            files = manifest.get("files", {})
+            origin_manifest = Path(manifest.get("execution_checksum_manifest_path") or "")
+            origin_package = Path(manifest.get("execution_package_manifest_path") or "")
+            if (manifest.get("run_kind") != "production"
+                    or manifest.get("site") != site
+                    or manifest.get("scientific_configuration_sha256")
+                       != config["_validated_source_sha256"]
+                    or manifest.get("initialization_sha256")
+                       != sha256_file(root / "initialization" / site / "initialization.json")
+                    or not origin_manifest.is_file()
+                    or not origin_manifest.resolve().is_relative_to(submitted)
+                    or manifest.get("execution_checksum_manifest_sha256")
+                       != sha256_file(origin_manifest)
+                    or not origin_package.is_file()
+                    or origin_package != origin_manifest.with_name("package.sha256")
+                    or manifest.get("execution_package_manifest_sha256")
+                       != sha256_file(origin_package)
+                    or manifest.get("execution_package_id") != origin_package.parent.name
+                    or not isinstance(files, dict) or not files):
+                raise RuntimeError(f"{site} production product manifest identity mismatch")
+            for relative, expected in files.items():
+                path = (directory / relative).resolve()
+                if not path.is_relative_to(directory.resolve()) or sha256_file(path) != expected:
+                    raise RuntimeError(f"{site} production product changed: {relative}")
         health = _read(directory / "chain_health.json")
         products[site] = {
             "report": _read(directory / "postprocessing_report.json"),
@@ -141,38 +390,43 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
             "stoichiometry": _read(directory / "stoichiometry.json"),
             "compensation": _read(directory / "compensation.json"),
             "equivalence": _read(directory / "equivalence_pairs.json"),
+            "ppe2_development_domain": (
+                _read(directory / "ppe2_development_domain.json")
+                if configured and not fixture else None),
             "runs": health["runs"],
             "cross_population_agreement": health["cross_population_agreement"],
             "route": _read(root / "initialization" / site / "routing.json"),
             "local_reference_errors": _read(directory / "postprocessing_report.json")["local_reference_errors"],
         }
-        if fixture:
+        if configured:
             for name in ("report", "candidate_inventory", "selection",
                          "families", "ranges", "stoichiometry", "compensation",
-                         "equivalence"):
+                         "equivalence") + (("ppe2_development_domain",) if not fixture else ()):
                 payload = products[site][name]
-                if (payload.get("run_kind") != "integration_validation_fixture"
+                if (payload.get("run_kind") != config["run_kind"]
                         or payload.get("scientific_configuration_sha256")
                         != config["_validated_source_sha256"]):
-                    raise RuntimeError(f"{site} {name} fixture configuration identity mismatch")
-            if (health.get("run_kind") != "integration_validation_fixture"
+                    raise RuntimeError(f"{site} {name} configuration identity mismatch")
+            if (health.get("run_kind") != config["run_kind"]
                     or health.get("scientific_configuration_sha256")
                     != config["_validated_source_sha256"]):
-                raise RuntimeError(f"{site} chain health fixture identity mismatch")
+                raise RuntimeError(f"{site} chain health configuration identity mismatch")
             for name in ("candidate_predictions", "candidate_metrics",
                          "ppe_development_envelope"):
                 with np.load(directory / f"{name}.npz", allow_pickle=False) as saved:
-                    if (str(saved["run_kind"]) != "integration_validation_fixture"
+                    if (str(saved["run_kind"]) != config["run_kind"]
                             or str(saved["scientific_configuration_sha256"])
                             != config["_validated_source_sha256"]):
-                        raise RuntimeError(f"{site} {name} fixture configuration identity mismatch")
+                        raise RuntimeError(f"{site} {name} configuration identity mismatch")
     performance = (
         {site: _fixture_performance(root, site, config) for site in sites}
         if fixture else
+        {site: _production_performance(root, site, config) for site in sites}
+        if configured else
         {site: _read(root / "validation" / "thread_selection_v2"
                      / site / "selected_threads.json") for site in sites}
     )
-    if fixture:
+    if configured:
         output_root.mkdir(parents=True, exist_ok=False)
         (output_root / "figures").mkdir()
     supplements = {}
@@ -215,14 +469,21 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
     write_json_exclusive(output_root / "cross_site" / "transferability.json", {
         "schema": "mcmc-calibration-cross-site-v1", "evaluations": len(transfers),
         "run_kind": config.get("run_kind", "historical_ppe1_production"),
+        **stage_identity,
         "sources": selected_vectors, "results": transfers, "skipped_pairs": skipped_pairs,
         "interpretation": "available_site_pair_transfer_only_no_universal_climate_inference"})
+    hypotheses = (_ppe2_hypotheses(config, products, transfers)
+                  if configured and not fixture else None)
+    if hypotheses is not None:
+        write_json_exclusive(output_root / "cross_site" / "scientific_hypotheses.json", {
+            **hypotheses, **stage_identity})
     write_json_exclusive(output_root / "products" / "selected_parameter_vectors.json", {
         "schema": "mcmc-calibration-selected-vectors-v1", "sites": selected_vectors,
         "run_kind": config.get("run_kind", "historical_ppe1_production"),
+        **stage_identity,
         "usage": ("integration_validation_fixture_only_no_optimized_parameter_claim"
                   if config.get("run_kind") == "integration_validation_fixture"
-                  else "ready_for_later_ELM_parameter_file_generation_not_generated_here")})
+                  else "ranked_physical_candidates_for_independently_reviewed_parameter_export")})
     plot_cross_site(output=output_root / "figures", sites=sites,
                     site_products=products, transfer=transfers, performance=performance,
                     sobol_count=config["sobol_count"], population_count=config["populations"],
@@ -232,7 +493,7 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
     for identifier in (f"F{number:02d}" for number in range(1, 12)):
         paths = sorted((output_root / "figures").glob(f"{identifier}_*.png"))
         svg_paths = sorted((output_root / "figures").glob(f"{identifier}_*.svg"))
-        if fixture:
+        if configured:
             for site in sites:
                 site_figures = root / "products" / site / "figures"
                 paths.extend(site_figures.glob(f"{identifier}_*.png"))
@@ -248,6 +509,7 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
     write_json_exclusive(output_root / "figures" / "plotting_manifest.json", {
         "schema": "mcmc-calibration-figure-manifest-v1", "figures": figures,
         "run_kind": config.get("run_kind", "historical_ppe1_production"),
+        **stage_identity,
         "source_scripts": ["model_ELM/mcmc_calibration_figures.py",
                            "model_ELM/mcmc_calibration_synthesis.py"],
         "data_sources": [str(root / "products" / site) for site in sites]
@@ -265,6 +527,13 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
         "| Topic | Defined evidence | Numerical result | Conclusion |",
         "| --- | --- | --- | --- |",
     ]
+    if hypotheses is not None:
+        summary_lines += [
+            "| PPE2 eight-hypothesis assessment | predeclared questions 1–8; archived PPE1, "
+            "Iter014 coverage and current products | exact values in "
+            "`cross_site/scientific_hypotheses.json` | descriptive scientific comparison; "
+            "no pooled posterior claim. |",
+        ]
     for site in sites:
         product = products[site]
         report = product["report"]
@@ -321,6 +590,11 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
                 f"| {site} computational efficiency | warm {config['member_chunk']}-member full-window prediction | "
                 f"thread medians {threads['median_warm_prediction_seconds']} seconds | "
                 "Diagnostic benchmark; four threads remain the configured scientific setting. |")
+        elif configured:
+            summary_lines.append(
+                f"| {site} computational efficiency | approved four-thread, eight-step actual production-path fixture | "
+                f"median {threads['median_end_to_end_seconds']['4']:.3f} seconds | "
+                "Measured fixed numerical setting; no new thread selection. |")
         else:
             summary_lines.append(
                 f"| {site} computational efficiency | paired eight-step M3 end-to-end time; >=10% and both pairs | "
@@ -329,6 +603,14 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
     summary_lines += [
         f"| Cross-site transfer | up to three balanced vectors/source site and each other configured receiving site | {len(transfers)} evaluations | Available-pair descriptive transfer only. |",
         "",
+    ]
+    if hypotheses is not None:
+        summary_lines += ["## PPE2 scientific hypotheses", "",
+                          "The Iter014 SR development-envelope coverage percentages are empirical ensemble statistics, not hard physical support boundaries.", ""]
+        for item in hypotheses["questions"]:
+            summary_lines += [f"### {item['number']}. {item['question']}", "",
+                              item["conclusion"], "", item["assessment"], ""]
+    summary_lines += [
         "## Site evidence and scientific interpretation",
         "",
     ]
@@ -394,7 +676,7 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
                   + "; "
                   f"{sum(row['k'] == 6 for row in outliers['groups'])} small K=6 linkage "
                   "groups are annotated in F04. All small K=2–6 groups are inventoried by "
-                  f"ID and parameter vector in `{output_root.relative_to(root) if fixture else Path('.')}"
+                  f"ID and parameter vector in `{output_root.relative_to(root) if configured else Path('.')}"
                   f"/cross_site/site_supplements/{site}/descriptive_outliers.json`. "
                   "These are descriptive outliers, not posterior modes. "
                   f"{outcome['selected_representative_count']} distinct representatives were selected; "
@@ -422,6 +704,12 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
                       f"({gain:.1f}% faster). These are preflight prediction timings, not "
                       "M3 proposal throughput or a production thread selection. "
                       "The validation fixture uses the approved four-thread setting.", ""]
+        elif configured:
+            med = threads["median_end_to_end_seconds"]["4"]
+            lines += ["", f"Accepted four-thread, eight-step actual production-path "
+                      f"uninterrupted fixture median {med:.3f} s across the two site targets. "
+                      "This setting is fixed by the approved scientific contract, "
+                      "not selected from a new thread experiment.", ""]
         else:
             med = threads["median_end_to_end_seconds"]
             gain = 100 * (1 - med["4"] / med["1"])
@@ -458,13 +746,15 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
         "Candidate compensation correlations and plots compare fresh pre-calibration Sobol geometry with explored states within and across descriptive families. They suggest possible compensation but do not demonstrate causal pool-specific responses. The C/N magnitude and conditional-contrast decomposition uses the fixed covariance; observed and predicted C:N ratios are reported separately.",
         "",
         ("The PPE2 envelope uses 819 development members only. The approved PPE2 depth operator uses all 1,024 preprocessing members, so its protected 205 members are not independent combined surrogate-plus-depth validation data. SOAP GPP uses the published DT-only observation and fixed 10% relative-error fallback. No new ELM simulation was performed."
-         if fixture else
+         if configured else
          "The 819-member PPE1 envelope uses development members only. The fixed PPE1 depth operator used all 1,024 preprocessing members, so its protected 205 members are not independent combined-operator evaluation data. No compatible default ELM four-observable baseline was verified for this iteration. No new ELM run or PPE2 integration was performed."),
         "",
         "## Reproducibility and limitations",
         "",
         (f"The source-identity and proposal-accounting reports, exact target/population/run/seed/walker/step origins, fixture vectors, predictions, metrics, descriptive family outputs, Pareto fronts and plotting data are under `products/`, `fixtures/`, and `{output_root.relative_to(root)}/`."
          if fixture else
+         f"Production chains, selected candidates, figures and cross-site products are under `runs/`, `products/`, and `{output_root.relative_to(root)}/`."
+         if configured else
          "The source-identity and proposal-accounting reports, exact target/population/run/seed/walker/step origins, parameter vectors, predictions, metrics, family assignments, Pareto fronts and plotting data are under `products/`, `runs/`, `figures/` and `cross_site/`. Plotting code is `model_ELM/mcmc_calibration_figures.py`; independently executable stage entry points are `initialize_calibration.py`, `sample_calibration.py` and `postprocess_calibration.py`."),
         "",
         ("The integration chains contain eight steps each. Movement, boundary occupancy and descriptive cross-population comparison are in `chain_health.json` and F11. Convergence, production family qualification, posterior distributions and calibrated uncertainty intervals are not assessable from these fixtures."
@@ -473,7 +763,9 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
         "",
         ("Four-site PPE2 production calibration remains separately authorized. This synthesis records bounded integration fixtures and cannot establish posterior convergence or production candidate validity."
          if fixture else
-         "PPE2 integration still needs a compatible validated four-site coupled surrogate, PPE2-specific held-out flux and joint C/N uncertainty, PPE2 depth products, published site observations and forcing/history alignment, plus explicit prior/release/support bindings. The seven non-ABBY/JERC sites require their own compatible observation, surrogate, uncertainty, depth and forcing products. These are later contracts."),
+         "No ELM verification or chain extension was performed in Iter015. The selected parameter files are candidates for later full-ELM testing, subject to separate authority."
+         if configured else
+         "The historical PPE1 release remains bounded to ABBY/JERC. Additional sites require independently compatible observation, surrogate, uncertainty, depth and forcing products."),
         "",
         "## Supported, rejected and unresolved conclusions",
         "",
@@ -491,28 +783,41 @@ def synthesize(config_path: Path, *, attempt: int = 1) -> dict:
         stream.write("\n".join(summary_lines))
     report = {"schema": "mcmc-calibration-synthesis-v1", "sites": sites,
               "run_kind": config.get("run_kind", "historical_ppe1_production"),
+              **stage_identity,
               "transfer_evaluations": len(transfers),
               "site_reports": {site: products[site]["report"] for site in sites},
               "figure_groups": list(figures),
               "output_root": str(output_root),
               "plotting_manifest_sha256": sha256_file(output_root / "figures" / "plotting_manifest.json"),
               "selected_vectors_sha256": sha256_file(output_root / "products" / "selected_parameter_vectors.json"),
+              "scientific_hypotheses_sha256": (sha256_file(
+                  output_root / "cross_site" / "scientific_hypotheses.json")
+                  if hypotheses is not None else None),
               "summary_sha256": sha256_file(summary_path),
               "candidate_release": ("integration_validation_fixture_only"
                                     if fixture else "technical_candidates_with_explicit_convergence_limits")}
     report_path = output_root / "cross_site" / "synthesis_report.json"
     write_json_exclusive(report_path, report)
-    if fixture:
+    if configured:
         write_json_exclusive(output_root / "COMPLETE.json", {
-            "schema": "mcmc-calibration-fixture-synthesis-completion-v1",
-            "run_kind": "integration_validation_fixture",
+            "schema": ("mcmc-calibration-fixture-synthesis-completion-v1" if fixture
+                       else "mcmc-calibration-production-synthesis-completion-v1"),
+            "run_kind": config["run_kind"],
             "scientific_configuration_sha256": config["_validated_source_sha256"],
+            "execution_checksum_manifest_sha256": source_hash,
+            "execution_package_manifest_sha256":
+                package_identity["execution_package_manifest_sha256"],
+            "execution_package_manifest_path":
+                package_identity["execution_package_manifest_path"],
             "site_count": len(sites), "transfer_evaluations": len(transfers),
             "synthesis_report_sha256": sha256_file(report_path),
             "plotting_manifest_sha256": sha256_file(
                 output_root / "figures" / "plotting_manifest.json"),
             "selected_vectors_sha256": sha256_file(
                 output_root / "products" / "selected_parameter_vectors.json"),
+            "scientific_hypotheses_sha256": (sha256_file(
+                output_root / "cross_site" / "scientific_hypotheses.json")
+                if hypotheses is not None else None),
             "summary_sha256": sha256_file(summary_path),
         })
     return report
@@ -522,8 +827,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--attempt", type=int, default=1)
+    parser.add_argument("--source-manifest", type=Path)
     args = parser.parse_args()
-    report = synthesize(args.config, attempt=args.attempt)
+    report = synthesize(args.config, attempt=args.attempt,
+                        source_manifest=args.source_manifest)
     print(f"CALIBRATION_SYNTHESIS_PASS sites={','.join(report['sites'])} "
           f"transfer={report['transfer_evaluations']}", flush=True)
 

@@ -32,6 +32,27 @@ def _read(path: Path) -> dict[str, Any]:
     return value
 
 
+def _boundary_event_inventory(path: Path) -> dict[str, Any]:
+    examined = 0
+    kinds: dict[str, int] = {}
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            if '"transition"' not in line:
+                continue
+            row = json.loads(line)
+            if row.get("transition") != "examined":
+                continue
+            examined += 1
+            for event in row.get("events") or ():
+                kind = str(event.get("kind", "unclassified"))
+                kinds[kind] = kinds.get(kind, 0) + 1
+    return {"examined_proposals": examined, "event_counts": kinds,
+            "unit_saturation_events": kinds.get("unit_saturation", 0),
+            "physical_mapping_rejection_events": sum(
+                count for kind, count in kinds.items()
+                if "physical" in kind or "mapping" in kind)}
+
+
 def _verify_completed_fixture(path: Path, expected: dict[str, Any],
                               *, decision: str) -> None:
     completion = _read(path / "COMPLETED.json")
@@ -49,6 +70,8 @@ def _verify_completed_fixture(path: Path, expected: dict[str, Any],
 
 def _run_path(config: dict[str, Any], site: str, target_id: str, population: int) -> Path:
     fixture = config.get("run_kind") == "integration_validation_fixture"
+    configured_production = config.get("schema") == "mcmc-calibration-scientific-config-v2" \
+        and config.get("run_kind") == "production"
     root = (Path(config["runtime_root"]) / ("fixtures" if fixture else "runs")
             / site / target_id / f"population_{population}")
     if fixture:
@@ -82,6 +105,75 @@ def _run_path(config: dict[str, Any], site: str, target_id: str, population: int
                     "ledger_sha256") != sha256_file(replay / "proposal_ledger.jsonl"):
                 raise RuntimeError("fixture exact-restart ledger identity mismatch")
             completed.append(full)
+    elif configured_production:
+        completed = []
+        target_slot = _read(Path(config["runtime_root"]) / "initialization" / site
+                            / "routing.json")["target_ids"].index(target_id)
+        target, population_path, _, metadata = load_target_and_population(
+            config, site, target_slot, population)
+        summary_path = (Path(config["runtime_root"]) / "initialization" / site
+                        / "initialization.json")
+        for attempt in sorted(root.glob("attempt_*")):
+            if not (attempt / "COMPLETED.json").is_file():
+                continue
+            report = _read(attempt / "sample_report.json")
+            identity = _read(attempt / "identity.json")
+            if (report.get("run_kind") != "production"
+                    or report.get("site") != site
+                    or report.get("target", {}).get("target_id") != target_id
+                    or report.get("population_id") != population
+                    or report.get("scientific_configuration_sha256")
+                       != config["_validated_source_sha256"]
+                    or report.get("threads") != config["numerical_library_threads"]
+                    or report.get("steps") != config["steps"]
+                    or report.get("walkers") != config["walkers"]
+                    or report.get("proposals") != config["steps"] * config["walkers"]
+                    or identity.get("run_kind") != "production"
+                    or identity.get("checkpoints") != config["checkpoints"]
+                    or identity.get("production_authority_id")
+                       != config["production_authority_id"]
+                    or identity.get("prior_id") != config["prior"]["prior_id"]
+                    or identity.get("coordinate_system_id")
+                       != config["coordinate"]["coordinate_system_id"]
+                    or identity.get("numerical_policy_sha256")
+                       != config["coordinate"]["numerical_policy_sha256"]
+                    or identity.get("inference_implementation_id")
+                       != config["surrogate"]["implementation_id"]
+                    or identity.get("release_manifest_sha256")
+                       != config["surrogate"]["release_manifest_sha256"]
+                    or identity.get("observation_manifest_sha256")
+                       != config["observation"]["release_manifest_sha256"]
+                    or identity.get("posterior_target_sha256")
+                       != sha256_file(metadata["target_path"])
+                    or identity.get("likelihood_target_id") != target.target_id
+                    or identity.get("walker_sha256") != sha256_file(population_path)
+                    or identity.get("pool_sha256") != sha256_file(summary_path)
+                    or identity.get("initialization_source_manifest_sha256")
+                       != metadata["summary"]["source_manifest_sha256"]
+                    or identity.get("initialization_package_manifest_sha256")
+                       != metadata["summary"]["package_manifest_sha256"]
+                    or identity.get("seed") != config["sampler_seed_base"]
+                       + 1000 * config["site_indices"][site]
+                       + 100 * target_slot + population
+                    or identity.get("numerical_library_threads")
+                       != config["numerical_library_threads"]
+                    or not Path(identity.get("execution_checksum_manifest_path", "")).is_file()
+                    or not Path(identity["execution_checksum_manifest_path"]).resolve()
+                       .is_relative_to((Path(config["runtime_root"]) / "submitted").resolve())
+                    or identity.get("execution_checksum_manifest_sha256")
+                       != sha256_file(Path(identity["execution_checksum_manifest_path"]))
+                    or not Path(identity.get("execution_package_manifest_path", "")).is_file()
+                    or Path(identity["execution_package_manifest_path"])
+                       != Path(identity["execution_checksum_manifest_path"]).with_name("package.sha256")
+                    or identity.get("execution_package_manifest_sha256")
+                       != sha256_file(Path(identity["execution_package_manifest_path"]))
+                    or identity.get("execution_package_id")
+                       != Path(identity["execution_package_manifest_path"]).parent.name):
+                raise RuntimeError("production completion/report identity mismatch")
+            _verify_completed_fixture(
+                attempt, report.get("completed", {}),
+                decision=f"{config['iteration_id']}_production_complete")
+            completed.append(attempt)
     else:
         completed = [root / f"attempt_{attempt:03d}" for attempt in (1, 2)
                      if (root / f"attempt_{attempt:03d}" / "COMPLETED.json").is_file()]
@@ -94,6 +186,7 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
     """Collect run-balanced states and exact-vector origin identities."""
     posterior = build_posterior(config, site)
     fixture = config.get("run_kind") == "integration_validation_fixture"
+    configured = config.get("schema") == "mcmc-calibration-scientific-config-v2"
     steps = config.get("steps", 2048)
     walkers = config["walkers"]
     populations = config["populations"]
@@ -118,7 +211,7 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
             if (identity["likelihood_target_id"] != target_id
                     or identity["posterior_target_sha256"] != sha256_file(metadata["target_path"])
                     or identity["walker_sha256"] != sha256_file(population_path)
-                    or (fixture and (identity.get("run_kind") != config["run_kind"]
+                    or (configured and (identity.get("run_kind") != config["run_kind"]
                                      or identity.get("scientific_configuration_sha256")
                                      != config["_validated_source_sha256"]
                                      or identity.get("inference_implementation_id")
@@ -131,7 +224,22 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
                                                     / "model_ELM/mcmc_three_stage_posterior.py")
                                      or identity.get("sampler_source_sha256")
                                      != sha256_file(Path(config["repository_root"])
-                                                    / "model_ELM/mcmc_three_stage_sampler.py")))):
+                                                    / "model_ELM/mcmc_three_stage_sampler.py")
+                                     or (not fixture and (
+                                         identity.get("production_authority_id")
+                                         != config["production_authority_id"]
+                                         or identity.get("release_manifest_sha256")
+                                         != config["surrogate"]["release_manifest_sha256"]
+                                         or identity.get("observation_manifest_sha256")
+                                         != config["observation"]["release_manifest_sha256"]
+                                         or identity.get("uncertainty_handoff_sha256")
+                                         != config["surrogate"]["uncertainty_handoff_sha256"]
+                                         or identity.get("numerical_policy_sha256")
+                                         != config["coordinate"]["numerical_policy_sha256"]
+                                         or identity.get("execution_checksum_manifest_sha256")
+                                         != sha256_file(Path(identity.get(
+                                             "execution_checksum_manifest_path", "")))
+                                         ))))):
                 raise RuntimeError("completed run target or population identity mismatch")
             backend = emcee.backends.HDFBackend(str(run / "active_backend.h5"), read_only=True)
             if backend.iteration != steps or backend.shape != (walkers, 18):
@@ -191,7 +299,7 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
             acceptance = np.asarray(backend.accepted, dtype=np.float64) / steps
             movement = np.any(np.any(chain[1:] != chain[:-1], axis=2), axis=0)
             unit_chain = (posterior.sampling_geometry.sampler_to_unit(chain.reshape(-1, 18))
-                          .reshape(steps, walkers, 18) if fixture else expit(chain))
+                          .reshape(steps, walkers, 18) if configured else expit(chain))
             if fixture:
                 tau_values, ess_values = None, None
             else:
@@ -220,6 +328,9 @@ def collect_site(config: dict[str, Any], site: str) -> tuple[list[dict[str, Any]
                          "tau": tau_values, "ess": ess_values,
                          "convergence_assessment": ("not_assessable_short_integration_fixture"
                                                     if fixture else "descriptive_only"),
+                         "boundary_events": (_boundary_event_inventory(
+                             run / "proposal_ledger.jsonl")
+                             if configured and not fixture else None),
                          "representative_count": len(retained_steps) * walkers,
                          "extra_high_score_count": extra,
                          "backend_sha256": sha256_file(run / "active_backend.h5"),
@@ -583,6 +694,115 @@ def development_envelope(config: dict[str, Any], posterior: Any) -> dict[str, An
             "label": f"{prior_id} {len(members)} development members, 5–95%",
             "source": str(path), "split_sha256": expected_split_sha256,
             "quantiles": quantiles}
+
+
+def ppe2_development_domain_diagnostic(
+    config: dict[str, Any], posterior: Any, candidates: list[dict[str, Any]],
+    selection: dict[str, Any],
+) -> dict[str, Any]:
+    """Compare 32 predeclared PPE2 low/high-SR development members with the release."""
+    if config.get("run_kind") != "production" or config["prior"]["prior_id"] != "ppe2":
+        raise ValueError("PPE2 domain diagnostic requires the production prior")
+    split_path = Path(config["surrogate"]["snapshot_root"]) / "splits/member_split.json"
+    if sha256_file(split_path) != config["surrogate"]["split_sha256"]:
+        raise RuntimeError("PPE2 development split changed")
+    split = _read(split_path)
+    members = list(split["development_member_ids_numeric"])
+    protected = set(split["fixed_test_member_ids_numeric"])
+    if len(members) != 819 or protected.intersection(members):
+        raise RuntimeError("PPE2 diagnostic crosses the protected test split")
+    indices = np.asarray([int(member[1:]) - 1 for member in members], dtype=np.int64)
+    unit_path = Path(config["prior"]["design_root"]) / "sobol18_1024_unit.txt"
+    if sha256_file(unit_path) != config["prior"]["expected_source_hashes"][unit_path.name]:
+        raise RuntimeError("PPE2 original design unit identity changed")
+    design_unit = np.loadtxt(unit_path, dtype=np.float64)[indices]
+    dataset_path = (Path(config["surrogate"]["snapshot_root"]) / "sites"
+                    / posterior.site / "input_data_v1.nc")
+    with Dataset(str(dataset_path), "r") as dataset:
+        if str(dataset.getncattr("site")) != posterior.site:
+            raise RuntimeError("PPE2 development ELM site identity mismatch")
+        sr_means = np.empty(len(indices), dtype=np.float64)
+        for start in range(0, len(indices), 16):
+            block = indices[start:start + 16]
+            sr_means[start:start + len(block)] = np.mean(
+                np.asarray(dataset.variables["SR"][block, posterior.start:posterior.end],
+                           dtype=np.float64), axis=1)
+        if not np.all(np.isfinite(sr_means)):
+            raise RuntimeError("PPE2 development ELM SR ranking is nonfinite")
+        order = np.lexsort((indices, sr_means))
+        selected_positions = np.r_[order[:16], order[-16:][::-1]]
+        selected_indices = indices[selected_positions]
+        elm = {"gpp": [], "sr": [], "stocks_full": []}
+        for member_index in selected_indices:
+            gpp_hourly = np.asarray(
+                dataset.variables["GPP"][int(member_index), posterior.start:posterior.end],
+                dtype=np.float64)
+            sr_hourly = np.asarray(
+                dataset.variables["SR"][int(member_index), posterior.start:posterior.end],
+                dtype=np.float64)
+            elm["gpp"].append(posterior.gpp_operator.aggregate_predictions(
+                gpp_hourly, posterior.start))
+            elm["sr"].append(posterior.sr_operator.aggregate_predictions(
+                sr_hourly, posterior.start))
+            elm["stocks_full"].append([
+                float(dataset.variables["TOTSOMC"][int(member_index)]),
+                float(dataset.variables["TOTSOMN"][int(member_index)]),
+            ])
+    vectors = np.asarray(posterior.prior.inverse_unit(design_unit[selected_positions]),
+                         dtype=np.float64)
+    if vectors.shape != (32, 18) or not np.all(posterior.prior.support_mask(vectors)):
+        raise RuntimeError("PPE2 selected development vectors violate original prior")
+    predicted = predict_unique(posterior, [{"physical": row.tolist()} for row in vectors])
+    elm_values = {key: np.asarray(value, dtype=np.float64) for key, value in elm.items()}
+    if (not all(np.all(np.isfinite(value)) for value in elm_values.values())
+            or np.any(elm_values["stocks_full"] <= 0)):
+        raise RuntimeError("PPE2 existing ELM comparison output is invalid")
+    rows = []
+    for position, member_index in enumerate(selected_indices):
+        flux = {}
+        for name in ("gpp", "sr"):
+            difference = predicted[name][position] - elm_values[name][position]
+            flux[name] = {"rmse": float(np.sqrt(np.mean(np.square(difference)))),
+                          "signed_bias": float(np.mean(difference)),
+                          "surrogate_rmse_reference": float(getattr(
+                              posterior, f"{name}_operator").surrogate_rmse)}
+        rows.append({
+            "member_id": members[int(selected_positions[position])],
+            "original_design_row_1_based": int(member_index) + 1,
+            "selection_tail": "low_SR" if position < 16 else "high_SR",
+            "existing_ELM_mean_SR": float(sr_means[int(selected_positions[position])]),
+            "prior_unit": design_unit[int(selected_positions[position])].tolist(),
+            "surrogate_vs_existing_ELM_flux": flux,
+            "surrogate_vs_existing_ELM_stock_relative_error": (
+                predicted["stocks_full"][position] /
+                elm_values["stocks_full"][position] - 1.0).tolist(),
+        })
+    chosen_ids = list(dict.fromkeys(
+        [selection["site_balanced_winner"]]
+        + [identifier for family in selection["family_selection"]
+           for identifier in family["representatives"]]))
+    by_id = {row["candidate_id"]: row for row in candidates}
+    distances = []
+    for identifier in chosen_ids:
+        unit = np.asarray(by_id[identifier]["unit"], dtype=np.float64)
+        distance = np.sqrt(np.mean(np.square(design_unit - unit[None, :]), axis=1))
+        nearest = int(np.argmin(distance))
+        distances.append({"candidate_id": identifier,
+                          "nearest_development_member_id": members[nearest],
+                          "prior_unit_rms_distance": float(distance[nearest])})
+    return {
+        "schema": "mcmc-ppe2-development-domain-diagnostic-v1",
+        "site": posterior.site,
+        "selection_rule": "16_lowest_and_16_highest_full_window_mean_ELM_SR_among_819_development_members;ties_original_row",
+        "split_sha256": config["surrogate"]["split_sha256"],
+        "snapshot_sha256": config["surrogate"]["snapshot_sha256"],
+        "design_unit_sha256": config["prior"]["expected_source_hashes"][unit_path.name],
+        "existing_ELM_source": str(dataset_path),
+        "surrogate_release_manifest_sha256": config["surrogate"]["release_manifest_sha256"],
+        "members": rows, "selected_candidate_nearest_development": distances,
+        "surrogate_vector_evaluations": 32,
+        "interpretation": "bounded_development_domain_diagnostic_no_retraining_or_extrapolation_filter",
+    }
 
 
 def equivalence_pairs(candidates: list[dict[str, Any]], predictions: dict[str, np.ndarray],

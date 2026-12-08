@@ -516,17 +516,24 @@ def sampler_identity(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
         if absent:
             raise ValueError(f"boundary sampler identity missing fields: {absent}")
         if normalized.get("boundary_event_policy") is True:
-            fixture_required = {
+            configured_required = {
                 "likelihood_target_id", "observation_release_id",
                 "observation_manifest_sha256", "scientific_configuration_sha256",
-                "run_kind",
+                "run_kind", "inference_implementation_id",
+                "inference_adapter_source_sha256",
             }
-            if normalized.get("run_kind") == "integration_validation_fixture":
-                fixture_required.update({"inference_implementation_id",
-                                         "inference_adapter_source_sha256"})
-            absent = sorted(fixture_required - set(normalized))
+            absent = sorted(configured_required - set(normalized))
             if absent:
                 raise ValueError(f"configured sampler identity missing fields: {absent}")
+            if normalized.get("run_kind") in ("production", "production_validation"):
+                package_required = {
+                    "execution_checksum_manifest_path",
+                    "execution_package_manifest_path",
+                    "execution_package_manifest_sha256", "execution_package_id",
+                }
+                absent = sorted(package_required - set(normalized))
+                if absent:
+                    raise ValueError(f"production package identity missing fields: {absent}")
         normalized["schema"] = "mcmc-three-stage-sampler-identity-v3"
     elif "coordinate_system_id" in normalized:
         new_required = {
@@ -591,7 +598,19 @@ def run_sampler_block(
     expected_run_kind = getattr(posterior, "run_kind", None)
     if expected_run_kind is not None and identity.get("run_kind") != expected_run_kind:
         raise ValueError("sampler fixture/production role does not match posterior")
-    if expected_run_kind == "integration_validation_fixture":
+    if expected_run_kind in ("production", "production_validation"):
+        source_path = Path(identity.get("execution_checksum_manifest_path", ""))
+        package_path = Path(identity.get("execution_package_manifest_path", ""))
+        if (not source_path.is_file() or not package_path.is_file()
+                or package_path != source_path.with_name("package.sha256")
+                or identity.get("execution_package_id") != source_path.parent.name
+                or identity.get("execution_checksum_manifest_sha256")
+                   != sha256_file(source_path)
+                or identity.get("execution_package_manifest_sha256")
+                   != sha256_file(package_path)):
+            raise ValueError("production submitted source/package identity mismatch")
+    if expected_run_kind in ("integration_validation_fixture", "production",
+                             "production_validation"):
         adapter_path = Path(__file__).resolve().parent / "mcmc_general_coupled_adapter.py"
         if (identity.get("inference_implementation_id")
                 != posterior.release.config.implementation_id

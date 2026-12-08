@@ -45,7 +45,11 @@ RUNTIME_KEYS = frozenset({
     "account", "partition", "qos", "cpus_per_task", "memory_derived_gb",
     "monitor_seconds", "source_score_tolerance", "prediction_tolerance",
     "flux_prediction_tolerance", "ranking_tie_absolute", "target_slots",
-    "production_authority_id",
+    "production_authority_id", "iteration_id", "numerical_library_threads",
+    "maximum_production_proposals_retry", "maximum_production_proposals_total",
+    "maximum_production_leaf_retries", "scientific_reference_path",
+    "scientific_reference_sha256", "runtime_contract_path",
+    "runtime_contract_sha256",
 })
 PRIOR_KEYS = frozenset({"prior_id", "design_root", "expected_source_hashes"})
 COORDINATE_KEYS = frozenset({"coordinate_system_id", "numerical_policy_sha256"})
@@ -124,6 +128,8 @@ def _validate_runtime(config: dict[str, Any]) -> None:
         "maximum_non_mcmc_planned", "maximum_non_mcmc_retry",
         "maximum_non_mcmc_total", "maximum_fixture_proposals_planned",
         "maximum_fixture_proposals_retry", "maximum_production_proposals_planned",
+        "maximum_production_proposals_retry", "maximum_production_proposals_total",
+        "maximum_production_leaf_retries", "numerical_library_threads",
         "planned_submissions", "shared_retry_submissions", "maximum_submissions",
         "storage_cap_bytes", "cpus_per_task", "memory_derived_gb", "monitor_seconds",
     ):
@@ -175,6 +181,8 @@ def _validate_runtime(config: dict[str, Any]) -> None:
     else:
         if (not isinstance(config.get("production_authority_id"), str)
                 or not config["production_authority_id"].strip()
+                or not isinstance(config.get("iteration_id"), str)
+                or not config["iteration_id"].strip()
                 or config.get("maximum_production_proposals_planned", 0) <= 0
                 or config.get("populations", 0) < 6
                 or config.get("steps", 0) <= 8):
@@ -182,13 +190,80 @@ def _validate_runtime(config: dict[str, Any]) -> None:
         for name in ("maximum_non_mcmc_planned", "maximum_non_mcmc_retry",
                      "maximum_non_mcmc_total", "maximum_fixture_proposals_planned",
                      "maximum_fixture_proposals_retry", "planned_submissions",
-                     "shared_retry_submissions", "maximum_submissions"):
+                     "shared_retry_submissions", "maximum_submissions",
+                     "maximum_production_proposals_retry",
+                     "maximum_production_proposals_total",
+                     "maximum_production_leaf_retries", "numerical_library_threads"):
             if name not in config:
                 raise ValueError(f"production runtime limit missing: {name}")
+        if (not isinstance(config.get("scientific_reference_path"), str)
+                or not isinstance(config.get("scientific_reference_sha256"), str)):
+            raise ValueError("production scientific reference is missing")
+        reference_path = Path(config["scientific_reference_path"])
+        _hash(reference_path, config["scientific_reference_sha256"],
+              "approved scientific reference")
+        reference = json.loads(reference_path.read_text(encoding="utf-8"))
+        for field in ("prior", "surrogate", "observation", "coordinate",
+                      "sites", "site_indices", "inference_windows", "calendar",
+                      "history_hours", "member_chunk", "gpp_resolution",
+                      "sr_resolution", "cn_observation_cv", "include_cn",
+                      "source_score_tolerance", "prediction_tolerance",
+                      "flux_prediction_tolerance", "ranking_tie_absolute"):
+            if config.get(field) != reference.get(field):
+                raise ValueError(f"production {field} differs from reviewed scientific reference")
+        if (not isinstance(config.get("runtime_contract_path"), str)
+                or not isinstance(config.get("runtime_contract_sha256"), str)):
+            raise ValueError("production runtime contract is missing")
+        contract_path = Path(config["runtime_contract_path"])
+        _hash(contract_path, config["runtime_contract_sha256"],
+              "approved runtime contract")
+        contract = json.loads(contract_path.read_text(encoding="utf-8"))
+        runtime_fields = (
+            "runtime_root", "run_kind", "production_authority_id", "iteration_id",
+            "sobol_count", "sobol_seed_base", "original_ppe_sobol_seed",
+            "population_seed_base", "sampler_seed_base", "walkers", "populations",
+            "steps", "checkpoints", "retained_steps", "best_state_max",
+            "target_slots", "transfer_max_per_source",
+            "cross_site_evaluation_pairs",
+            "maximum_non_mcmc_planned", "maximum_non_mcmc_retry",
+            "maximum_non_mcmc_total", "maximum_fixture_proposals_planned",
+            "maximum_fixture_proposals_retry", "maximum_production_proposals_planned",
+            "maximum_production_proposals_retry", "maximum_production_proposals_total",
+            "maximum_production_leaf_retries", "planned_submissions",
+            "shared_retry_submissions", "maximum_submissions", "storage_cap_bytes",
+            "account", "partition", "qos", "cpus_per_task", "memory_derived_gb",
+            "monitor_seconds", "numerical_library_threads",
+        )
+        if set(contract) != {"schema", *runtime_fields} \
+                or contract.get("schema") != "mcmc-approved-runtime-contract-v1" \
+                or any(config.get(name) != contract[name] for name in runtime_fields):
+            raise ValueError("production configuration differs from approved runtime contract")
         if (config["maximum_non_mcmc_planned"] + config["maximum_non_mcmc_retry"]
                 > config["maximum_non_mcmc_total"]
                 or config["planned_submissions"] + config["shared_retry_submissions"]
-                > config["maximum_submissions"]):
+                > config["maximum_submissions"]
+                or config["numerical_library_threads"] < 1
+                or config["numerical_library_threads"] > config["cpus_per_task"]
+                or config["maximum_production_proposals_planned"]
+                   != len(config["sites"]) * 2 * config["populations"]
+                      * config["walkers"] * config["steps"]
+                or config["maximum_production_leaf_retries"]
+                   * config["walkers"] * config["steps"]
+                   != config["maximum_production_proposals_retry"]
+                or config["maximum_production_proposals_planned"]
+                   + config["maximum_production_proposals_retry"]
+                   != config["maximum_production_proposals_total"]
+                or not isinstance(config["checkpoints"], list)
+                or not config["checkpoints"]
+                or any(type(step) is not int or step <= 0
+                       for step in config["checkpoints"])
+                or sorted(set(config["checkpoints"])) != config["checkpoints"]
+                or config["checkpoints"] != [
+                    config["checkpoints"][0] * (index + 1)
+                    for index in range(len(config["checkpoints"]))]
+                or config["checkpoints"][-1] != config["steps"]
+                or len(config["sites"]) * 2 * 2 * config["walkers"] * 8
+                   != config["maximum_fixture_proposals_planned"]):
             raise ValueError("production runtime budgets are inconsistent")
 
 

@@ -40,7 +40,274 @@
 
 ## Live State
 
-- Current status: `closed`; last completed iteration: `iter014`; phase `closed`
+- Current status: `closed`; last completed iteration: `iter015`; phase `closed`;
+  closed `2026-12-07T20:33:45-07:00`. Active Slurm job: none. The staged
+  closed state takes effect after static four-record validation, independent
+  closeout review and the approved local no-push commit.
+- Acceptance `pass_with_scientific_limits`; decision
+  `ppe2_four_site_production_calibration_candidates_released`. The [Iter015
+  report](../iterations/iter015.md) and [compact summary](../summaries/iter015/summary.md)
+  contain the full contract, chronological failures/corrections, site outcomes,
+  limits and exports. Plan SHA-256
+  `c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8`;
+  workflow SHA-256 `5d55cbfd76aeee00d36f5e98629a2f41815c84ed324f8de41ecb3bc8b7547b10`;
+  alignment `aligned`, deviation `none`.
+- Final compute-node validator `ITER015_FINAL_INTEGRITY_PASS` report SHA-256
+  `454fc747ecc8d9980681e629a2d9534af12e7146ecc7c0f51386417d7998698c`;
+  independent final-result review SHA-256
+  `0d21cab418540a62c530f0b8fe3c4ab812a7f42e9331e9581b44a8bca875bf6b`.
+  All 13 submissions are terminal; the 13-file manifest SHA-256
+  `4d0e8d15abea2d8d54d2b9f8361027bc5820c766ee174e49ccb2980d8d48596f`
+  verifies 255 rows. All-attempt work is 48,189/60,000 nonproposal vectors,
+  8,192/16,384 fixture proposals and 6,291,456/7,340,032 production
+  proposals; 6/6 retries, 0 ELM. Root apparent size after final monitoring
+  34,735,561,785 bytes below 64 GiB. Final-job batch MaxRSS had only 2,200
+  KiB headroom below Slurm 20G; retain this resource caveat.
+- Four independent site-specific candidate inventories, 60 F01–F11 figure
+  pairs, 36 directed transfers and four three-row ELM-compatible parameter
+  exports are available at the approved external root
+  `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter015_ppe2_four_site_production_calibration`.
+  These are explored calibration candidates; poor ABBY/SOAP SR fit,
+  unresolved OSBS tail validity, cross-population disagreement and SOAP's
+  heuristic DT-only GPP error remain. No converged posterior, credible
+  interval, global MAP or improved full-ELM performance is claimed.
+- Immutable validator-time ledger SHA-256
+  `1cde34cec280c2a50a7d2363e5d3d3598c70170de1a6f182b3bbe22300fca5d7`
+  and post-terminal ledger SHA-256
+  `8bba8372927bdd15c747e0150c91914b61ecda157f10f1f91adb0160d00af000`
+  differ only because final-job terminal fields were appended after validation;
+  preserve both identities. Static four-record validation passed
+  `ITER015_FOUR_RECORD_VALIDATE_PASS jobs=13 rows=255 figures=60 exports=4`;
+  validator source SHA-256
+  `9937522ca1841ede821c66d41e2d0aae143fbac0a330599ea1be1c8c46be7947`
+  and preserved command/output/result record SHA-256
+  `c68fcd87a21ed3c3318c88eb67e96681cc82fbb37943fdfa94f50da9b05a853a`.
+- Independent read-only closeout review passed, record SHA-256
+  `31671967f537ec7b09f53ef02a5ea8ff0b84a4e29a3538d7e512c0d3f75e3461`.
+- Terminal declaration: no ELM verification, chain extension, new scientific
+  release, push, merge or next iteration is initiated or authorized by this
+  closeout. New work requires a separate request and reviewed contract.
+
+## Historical Handoff Trace (before Iter015 closeout)
+
+- Current status: `in_progress`; active iteration `iter015`; phase `final_integrity_running`.
+  User response `Approved.` authorized the consolidated Iter015 kickoff contract
+  on 2026-12-07, after the read-only bootstrap. The user also confirmed the
+  shared `/xdisk` allocation will remain valid. The [Iter015 report](../iterations/iter015.md)
+  records the exact finite contract, scientific identities, WU1-WU7 gates,
+  resources, retries, cancellation, review and closeout authority.
+- Primary is sole writer and scheduler operator; independent reviewers remain
+  distinct and read-only. WU1/WU2 source and numerical gates, WU3 initialization,
+  and WU4 actual-target restart/resource gates passed independent review. The
+  approved production array **24985435** (`0-47`, four CPUs, 24h/leaf, no
+  concurrency throttle) completed from clean package_007. Exact prior job identities,
+  failures, corrections, terminal accounting and reviews are in the
+  [Iter015 report](../iterations/iter015.md) and external `accounting/`/`reviews/`.
+  Submissions **13/13** (planned **7/7**, shared additional **6/6**);
+  nonproposal evaluations **48,189/60,000**; fixture proposals **8192/16,384**;
+  production proposals **6,291,456/7,340,032**; ELM simulations **0**.
+- Approved external root:
+  `/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter015_ppe2_four_site_production_calibration`,
+  64 GiB apparent-size cap including retries. Root and scoped stage directories
+  were created under the approved contract; the unsubmitted package_001 is
+  preserved as superseded review evidence. Puma
+  `chopinsong/standard/qual_qos_chopinsong`, four CPUs/CPU-derived 20 GB/task,
+  `OLMT_puma`; the 48-leaf production array is `--array=0-47` without an
+  explicit throttle. The 2026-12-07 bootstrap found no user jobs, qualified
+  hours 141352:32 remaining, `/xdisk/chopinsong` 8.3/19.5 TB used, and the
+  user confirmed allocation validity. Exact expiration is not available to
+  this non-PI account. Recheck before submissions.
+- Independent read-only WU5 review passed (corrected record SHA-256
+  `7d21e487e9335b2263483610f377ad3613b3b4ba88ff9aa5acf8f8190c38f594`),
+  as did the package_009 post-processing review (record SHA-256
+  `d248ca40b85249765adf44451f6e2caca5d6293103884a695306854dca886c41`).
+  Four-site post-processing array **24992587** was submitted with `--array=0-3`,
+  four CPUs/20 GB and 8h/leaf; the exact `scontrol` submit identity matches
+  package_009 and the approved account, partition and QoS. Command SHA-256
+  `cf91bee97ffb4775eaed2ae8efe043b3d2f18e0e4d39eb403285672ff9a1b9a6`.
+  Package_008 is preserved as unsubmitted
+  review evidence because its historical-null-row label predicate was too broad.
+  Package_009 source/package manifest SHA-256 values are
+  `b24fea45878fe21e0612d3149d8aa50b590e32b6e6876fccbf5256da3a44ddc1`
+  and `d3a5690a3455a6f186329a4a1e241940aacf88210a972904a94dbb8694d3be95`.
+  Next action: monitor exact array 24992587 at five-minute intervals, obtain
+  complete terminal accounting and product hashes, then independent site
+  selection reviews before synthesis/export.
+  Five-minute read-only post-processing monitor completed in session `86691`,
+  writing `accounting/postprocess_monitor.tsv`. At `2026-12-08T02:24:59Z`,
+  all four leaves were running at about four minutes, no terminal accounting
+  or published site products yet, with root apparent size 33,828,260,532 bytes.
+  At `2026-12-08T02:30:02Z`, all four leaves were still running at about nine
+  minutes; the four site-specific staging directories existed but had not
+  published files, root apparent size 33,828,260,762 bytes.
+  At `2026-12-08T02:35:05Z`, all four leaves remained running at about 14
+  minutes with no published products, root 33,828,260,992 bytes. Read-only
+  `sstat` showed about 45 CPU minutes and 7,828,540 KiB MaxRSS per batch,
+  below the 20 GB allocation.
+  At `2026-12-08T02:40:08Z`, all four leaves remained running at about 19
+  minutes, with no published products and root 33,828,261,226 bytes. The
+  unchanged staged product size is expected while chain collection and
+  candidate prediction execute before file publication.
+  Array `24992587` reached terminal state with four published site products.
+  Twelve leaf/batch/extern accounting rows all `COMPLETED 0:0`, SHA-256
+  `75b8601c8fd02ff29cde06173eb79e7b287285a4fd7e53e9d45b81383dbce19c`;
+  eight-log evidence manifest SHA-256
+  `1607208b674caacea159011d119e053fe11afdcff2e60d4bbc76b89d56c9eb4e`,
+  five-minute monitor SHA-256
+  `9df565cdf4387588c2b9cf2065ab2ad895254282a73a3d36559c84cf9dcb5d88`.
+  Maximum leaf elapsed 00:22:30, maximum batch MaxRSS 8,339,684 KiB.
+  Four reports record 6,336 retained origins/site, 6,284/6,229/6,128/6,328
+  unique candidates at ABBY/JERC/OSBS/SOAP, and 25,097 total new evaluations
+  including 32 bounded development diagnostics/site. The ledger now charges
+  48,153/60,000 nonproposal evaluations. Root apparent size was
+  34,695,261,836 bytes after evidence capture, below 64 GiB. Independent
+  site-selection reviews passed with scientific limits; exact review-record
+  SHA-256 values are ABBY `3680c10624a24814a9089df47d332e0860210830eb04cc4be799e8d76cb38e54`,
+  JERC `ef28db335205a116900faefb2bfed3268e49880d882372c8401233d61848dc02`,
+  OSBS `d3929d16dbd900dacdfecf239e679f2a39be836ca6b985b8aca3ee8dd037b309`,
+  SOAP `db6f7be272a124b1b7acc4d5f8a3db22266be40e8fbf63920e90c54f1a0d05ec`.
+  Each binds its candidate inventory, selection and product manifest; the
+  live readiness checks passed and the one planned combined synthesis/export
+  job **24992757** was submitted from package_009. Exact `scontrol` identity
+  confirms `chopinsong/standard/qual_qos_chopinsong`, four CPUs/20 GB and
+  four hours; command SHA-256
+  `6e7664dcbb2b02415640f6fed138eec46d733dcd4d7da3d60c0fa8a47db4089e`.
+  Five-minute exact-job monitor session `31758` completed and wrote
+  `accounting/synthesis_export_monitor.tsv`.
+  Job `24992757` reached terminal `FAILED 1:0` (batch failed, extern
+  completed); synthesis itself passed with exactly 36 directed transfer
+  evaluations and immutable `synthesis/attempt_001/COMPLETE.json` SHA-256
+  `d5391c80746ced3540cd60c6cd6e2f35041707177363279499b997c176413dd2`.
+  No export configuration or product was created. Terminal accounting SHA-256
+  `54c1594c87906f07028b0fca70cbc04c00c42e16c15f4911175536fe24803f8d`,
+  two-log manifest SHA-256
+  `c43d9799736dec928ef4101bdee3336c958960228a9aecffc5635fadedaf21eb`,
+  monitor SHA-256 `7de8297ed75c2bbc6f8aec54c08d91fee093b662c11ab0d134cea7bb6bba505c`.
+  The preparer incorrectly required a `site` key absent from the published
+  selection schema; exporter already accepts its absence while rejecting
+  explicit mismatches. Package_011 corrects that one condition and adds an
+  export-only stage bound to the exact completed synthesis, without replay.
+  Source/package manifest SHA-256 values are
+  `8971cde77f797c4783c176309037f0e9a63c7c13281d6d454ebfe303f7eb9ede` /
+  `54bd8d662e9f17027b59a288cf58d276d2da14c67180bdc30491b4e6862b04ae`.
+  Correction diff SHA-256 `1ce7490d9d5986623e41cef611c6e917025b3dea3b4a52138837a5905e5888de`;
+  independent read-only retry review passed, record SHA-256
+  `a871cfa63f8f8f1418f3640c23078c02918905067f9ee81fdb22e6a62cd91efd`.
+  The sole remaining shared retry will be submission attempt 2 for the
+  combined stage, producing the first export output at `exports/attempt_001`.
+  Live capacity, `/xdisk` headroom and account/QoS entitlement rechecked;
+  `sbatch --parsable` returned **24992816**, immediately recorded. Exact
+  `scontrol` identity verifies package_011, four CPUs/20 GB, four hours and
+  `chopinsong/standard/qual_qos_chopinsong`. Command SHA-256
+  `e05e41d63eca78ed1a22360eea20c93b8def39d324cea8ae1e485c133be310d2`.
+  Submission count is now 12/13, shared retries 6/6; the sole remaining
+  submission is the planned final integrity job. Exact-job five-minute monitor
+  session `33622` completed and wrote `accounting/export_retry_monitor.tsv`.
+  Independent synthesis review passed with scientific limits (record SHA-256
+  `327856589afd6dbd047dc0f59651a1355c14e5c0a66beeb9d0052c0dc5021693`),
+  binding the transfer table and eight supplemental JSON files not directly
+  listed in synthesis COMPLETE. After export terminal state, add a
+  contract-preserving check for that review to the planned final validator,
+  freeze/review its package, then submit final integrity only after independent
+  export review.
+  Export-only retry `24992816` reached complete terminal state: job/batch/extern
+  all `COMPLETED 0:0`, elapsed 00:00:30 and batch MaxRSS 510,640 KiB.
+  Accounting SHA-256 `e795af709b8a476d32987c845c2ea89134349f50efe9bd52204d79e22fb0d362`,
+  two-log manifest SHA-256 `4ceeb038e86a6bb965924a2b3cb4b8272cbd4554fc6479a74674ea172c7c4f89`,
+  five-minute monitor SHA-256
+  `b8aa720ea1a2729560bad19f0a4ff06027ce743e93ba36c12652058832b4cc60`.
+  The exporter reports pass for all four sites with three actual candidates/site,
+  balanced winner row 1, physical-vector round-trip and unrelated NetCDF
+  elements unchanged. Independent read-only export review passed (record
+  SHA-256 `cf3aa15cd2df78b0b052b216b852ec10273384397bf6e24937efcf91ff8f8ba9`),
+  with the explicit limit that the reviewer inspected immutable hashes and
+  validation reports rather than rerunning a separate NetCDF reader. Root
+  apparent size after export evidence was 34,727,609,588 bytes below 64 GiB.
+  Final validator source now additionally checks the exact independent
+  synthesis/export review records and nine supplemental science files.
+  Package_012 source/package SHA-256 values are
+  `bbc85ce04387f68e824be8f99b2f37514672ff5810fd86106917ad41e1eed168` /
+  `640d201e7bcedd92c89fc4f104ea22cffb841515bf294378510788b3720467e5`;
+  exact correction diff SHA-256
+  `617243edd261ec3d6226b21d629cada1cc448c23b8bb2da018d8748b1f92bd6c`.
+  Independent package review was required before the final-integrity submission.
+  Independent package_012 review passed, record SHA-256
+  `f183d104f7e48793b540ad02a76b2ba3e06fa8a2dcde6ff5c2d839f05ee1169a`.
+  Live partition, account/QoS and `/xdisk` checks passed. The final planned
+  job **24992946** was submitted once with `--begin=now+2minutes` so its ID
+  could enter the ledger before validation. Exact `scontrol` identity matches
+  frozen job name `iter015-integrity`, package_012, four CPUs/20 GB, two hours
+  and `chopinsong/standard/qual_qos_chopinsong`; command SHA-256
+  `556ca6faa4d7b0033d53db2daa7371a2f08875e428be50c921fc00199472cd61`.
+  The first verification shell used a wrong expected job-name string and exited
+  after successful submission; the primary immediately verified the actual
+  script name and registered the same job ID. No duplicate submission occurred.
+  Ledger now has 13/13 submissions and 6/6 retries, with no further job
+  authority. Five-minute exact-job monitor session `93886` writes
+  `accounting/final_integrity_monitor.tsv`; follow terminal accounting and
+  four-record closeout validation before the approved local commit.
+  Read-only monitor session `99292` ran the exact-job script recorded at
+  `accounting/monitor_production.sh` (SHA-256
+  `969a97600818fa9ee018e4bd6e84944bff6cce73320a29c867037c1cf0d96beb`)
+  and appends five-minute snapshots to `accounting/production_monitor.tsv`.
+  First snapshot `2026-12-07T12:18:26Z`: 48 running, zero pending, 48 identities,
+  no checkpoints or sample reports yet, root 1,053,321,938 bytes, zero error traces.
+  At `2026-12-07T18:37:52Z`, 29 leaves were terminal with completed reports,
+  19 remained running, all 48 had step-512 checkpoints, 47 had step-1024
+  checkpoints, 46 had step-1536 checkpoints, and 29 had step-2048 checkpoints.
+  Apparent root size was 31,949,827,034 bytes with zero error traces. A
+  completed-report spot check found exact 2048 steps, 131072 proposals, four
+  numerical threads, finite states and walker movement in every inspected leaf;
+  two sampled leaf/batch/extern Slurm identities completed `0:0`. Full 48-leaf
+  terminal accounting was subsequently captured below.
+  At `2026-12-07T21:14:41Z`, 47 leaves had complete reports and the sole
+  remaining leaf was OSBS L1 population 4. A read-only check of all 47 reports
+  found exact 2048 steps, 131072 proposals, four threads, finite states and
+  movement in all 64 walkers; they account for 6,160,384 planned proposals.
+  The last leaf continued advancing through step 1315 at the preceding direct
+  ledger check. Apparent root size was 33,535,333,896 bytes with zero error
+  traces. Keep source package_007 frozen and post-processing gated.
+  Production terminal accounting is `accounting/production_001_terminal.psv`,
+  SHA-256 `b82b3339f3342b523826f6b0f2561d305203a356d053258f31b187d2025315db`:
+  48 leaves, 48 batch and 48 extern rows, all `COMPLETED 0:0`; Slurm does not
+  expose a separate array-parent accounting row, and the submitted parent
+  identity is retained in `production_001_scontrol_submit.txt`. All 48 run
+  reports and all four checkpoint manifests/leaf are present; exact production
+  proposals 6,291,456, 3,072 startup evaluations, no leaf repeat. Maximum
+  leaf elapsed 13:49:12 versus 24 h cap; maximum batch MaxRSS 2,297,096 KiB
+  versus CPU-derived 20 GB. Completed root apparent size 33,812,052,650 bytes
+  below 64 GiB. The 96-log hash manifest is
+  `f2a0192e4f6a894f59486303750378b2dfc76827d023fac41e55aa7b9eea8615`;
+  five-minute monitor log SHA-256
+  `b3552d4730fec413e883877eea2b5e5c36ea3d405c4dbd1baf3a0aea34eacbcd`.
+  The monitor session was stopped after exact terminal accounting. The budget
+  ledger now charges 23,056 nonproposal evaluations, 8,192 fixture proposals
+  and 6,291,456 production proposals at 9/13 submissions and 5/6 shared
+  retries. WU6 remains gated on independent production review.
+  Preserve old resource reports and JERC failure evidence. All eight exact
+  restart fixtures and four corrected resource reports pass. Aggregate
+  30%-allowance storage projection is 66,515,084,876 bytes versus 64 GiB cap;
+  maximum leaf time is 21.105 h versus 24 h. The all-attempt ledger holds
+  19,984 nonproposal evaluations and 8192 fixture proposals.
+  Independent WU1/WU2 result review passed and its record is retained externally.
+  Independent review passed clean, bytecode-free package_006 and the scoped
+  two-site OSBS/SOAP `--array=2-3` retry. Terminal accounting and two passing
+  site reports from `24984266` are preserved; the budget ledger charges 1948
+  cumulative nonproposal vectors before the final two-site retry. This submission
+  consumed shared retry slot 4/6 and brought the all-attempt total to 2576.
+  The apparent Slurm controller failure was an inside-sandbox wrapper failure;
+  outside-sandbox live partition, account/QoS, quota and job checks passed.
+  Preserve package_003 failure evidence. Independent review passed submitted
+  package_005 with the frozen PPE2 policy JSON and corrected identity-smoke summary.
+  Keep PPE2 execution from the immutable submitted package; the separately
+  validated PPE1 regression uses its hash-verified worktree exception. A new
+  four-site preflight submission would consume shared retry slot 2/6.
+  Failure/retry accounting, exact correction diff and package identities are
+  under the Iter015 external `accounting/` and `reviews/` directories.
+
+### Historical Iter014 closeout and superseded proposal
+
+- Iter014 status: `closed`; last completed iteration: `iter014`; phase `closed`
   at `2026-12-06T21:55:03-07:00`
   under the 2026-12-06 approved consolidated Iter014 runtime contract.
   These are staged final-state fields, effective only after four-record validation,
@@ -58,7 +325,7 @@
   PPE1 regression and four-site PPE2 integration gates passed. SOAP's DT-only
   10% observational-error fallback is heuristic; thread4/chunk16 is the
   accepted numerical setting; eight-step chains provide no convergence claim.
-- Active Slurm job: none. All **19/21** submitted Iter014 jobs have terminal
+- Iter014 active Slurm job at closeout: none. All **19/21** submitted Iter014 jobs have terminal
   accounting, complete 19-file terminal manifest SHA-256
   `5cbf5d8338887835e750fe98b51ed772840df0538c1bb1289d25a0fe0913029d`.
   Shared retries used **8/10**; nonproposal surrogate vectors **13,524/30,000**;
@@ -75,7 +342,7 @@
   complete planning-only proposal, record SHA-256
   `27006da6e3a83dd497fe7752ecc51dae5d4f628fb0213ac43c6a1afd9b92e7b5`.
   The scoped local no-push commit remains the final lifecycle gate.
-### Next planning-only proposal — Iter015
+### Superseded planning-only proposal — Iter015
 
 - **Identity and alignment:** propose `iter015`, work type
   `production calibration | sampling | scientific assessment`, under campaign

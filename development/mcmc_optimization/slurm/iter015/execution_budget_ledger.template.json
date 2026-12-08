@@ -1,0 +1,11 @@
+{
+  "schema": "mcmc-iter015-execution-budget-ledger-v1",
+  "scientific_configuration_sha256": "8352205e9ce983c7c2738af8199e8da7dc249a22f2e9d44c3f4028826cc8176e",
+  "submissions": [],
+  "nonproposal_evaluations_total": 0,
+  "fixture_proposals_total": 0,
+  "production_proposals_total": 0,
+  "production_leaf_repeats": 0,
+  "new_ELM_simulations": 0,
+  "counting_rule": "Charge every attempted surrogate vector and completed proposal, including failed attempts; distinguish replayed cache reads from new calls. Each submission records its exact job ID, stage, shared_retry_slot, and terminal accounting path/hash after terminal state. The running final_integrity job may lack terminal accounting until closeout. Preserve source evidence and conservative upper bounds when exact failed-attempt evaluation counts are unavailable."
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "mcmc-iter014-postmerge-ppe1-regression-v1",
+  "repository_root": "/xdisk/chopinsong/tianyihu/elm-olmt-mcmc",
+  "branch": "feature/mcmc-optimization",
+  "base_commit": "b90c28631e5dcd42a02ac8911f61d553634e7fe8",
+  "selected_source_commit": "502c362de12b110fb51e297d208e5cea483d3437",
+  "plan_sha256": "c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8",
+  "reference_config": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter014_ppe2_integration_validation/submitted/premerge_reference_003/config.json",
+  "reference_config_sha256": "b493c72e620d87a4c57a1dd153dccf284ec3756c3739378cfe8f7f4f3dfff830",
+  "reference_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter014_ppe2_integration_validation/preflight/ppe1_reference/attempt_003",
+  "reference_manifest_sha256": "27b587a1b4d20a9fa65d77eb4ea36b1436e6ec0f17361d4858d2922e642c6aa2",
+  "output_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter015_ppe2_four_site_production_calibration/preflight/ppe1_regression/attempt_002",
+  "historical_identity_paths": {
+    "ABBY": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter012_reusable_pipeline_production/runs/ABBY/L1/population_0/attempt_001/identity.json",
+    "JERC": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter012_reusable_pipeline_production/runs/JERC/L1/population_0/attempt_001/identity.json"
+  },
+  "historical_identity_sha256": {
+    "ABBY": "da1efa9aa20dd5e763fdbf70174e6f93249c64d9445325a5c992fcb44d7aae2c",
+    "JERC": "cb97431b3286868096812e093233d33402ea939cb210d8128eba834864404823"
+  },
+  "historical_checkpoint_manifest_sha256": {
+    "ABBY": "825364b67e8fb21344bb06e14190cbd9ff3f667a1a89f8654c535bd7970588f6",
+    "JERC": "f36657bb99fe6b673be1632d79efe107cb14ba0b97d0243ba407071b666df29b"
+  },
+  "threads": 4,
+  "member_chunk": 16,
+  "sites": [
+    "ABBY",
+    "JERC"
+  ],
+  "maximum_nonproposal_evaluations": 64,
+  "maximum_new_root_bytes": 17179869184
+}

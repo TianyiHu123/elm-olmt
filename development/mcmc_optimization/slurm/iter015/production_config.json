@@ -1,0 +1,205 @@
+{
+  "schema": "mcmc-calibration-scientific-config-v2",
+  "repository_root": "/xdisk/chopinsong/tianyihu/elm-olmt-mcmc",
+  "plan_sha256": "c3fdf7b8cd9ee4e158b4221056a6d673d0d3a4d1e5e43ee329d18be38d12aea8",
+  "runtime_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/iter015_ppe2_four_site_production_calibration",
+  "run_kind": "production",
+  "prior": {
+    "prior_id": "ppe2",
+    "design_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/params",
+    "expected_source_hashes": {
+      "NEON_ppe2_vertc_parmfile": "77faf93901e6cb0d7a8d8f31ed161161d573ac26f12515b36e61f979ecea87bf",
+      "SAMPLING.md": "8e3b20ab195ee243636e6b5c8d7e9c459ec81e2671ebfd050d66a95634d9edde",
+      "generate_scramble_sobol.py": "5cd75435ec8f4c978e9e4f82b220f25b8e95836076ef2f17a58653340d67ef8c",
+      "sobol18_1024.txt": "fc5524902e98b801f5130147779eb38f44695143b1f30e10555e7a8156905b23",
+      "sobol18_1024_unit.txt": "18587ea351008ba4eff6f6b68ed83a619bd18c42ac6f3118cdea2e170185addc",
+      "sobol18_1024_names.txt": "828532016d779aafa817e0b3b11dee39544da9cd80f4ecb0e94182e41aed6abe",
+      "sobol18_1024_meta.json": "b4f155806042e11e4f7de68f020bd4b2a3349dd1b2f24b48820b345ec49336db"
+    }
+  },
+  "surrogate": {
+    "schema": "mcmc-general-coupled-adapter-config-v1",
+    "implementation_id": "general-coupled-canonical-member-batch-v1",
+    "prior_id": "ppe2",
+    "release_id": "release_0001",
+    "release_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_products/three_stage_abby_jerc_osbs_soap/release_0001",
+    "snapshot_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_input_data",
+    "uncertainty_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_products/three_stage_abby_jerc_osbs_soap/release_0001/uncertainty/handoff",
+    "release_manifest_sha256": "be9950efeb8644e2226df23be3c3fecb656880e40bafc3a11deac63628acc3ff",
+    "catalog_sha256": "fb46b29747343fc96044edb384a0361656ea8ac2d1cb5000d9973d12211103d3",
+    "snapshot_sha256": "469bd37871f1ba88bf74b7fd670291c8645548b1cbec550017d63f339cbcd334",
+    "split_sha256": "27ac2e43bc531b73359233a56c5cc57a139531626db17f2b3247c50381216936",
+    "artifact_manifest_sha256": "67392f6f3d5b7066ab06c5501ad77555b4727fa180be5f55af9eb7bbb7bf50cc",
+    "interface_hashes": {
+      "interface/inference_contract.json": "ce27982e54900d2a1cf4218e77b1e48b5a7017eaf2ebb000a9cc50e03358a5de",
+      "interface/parameter_support.json": "b24e63afdda43cc832e62db39b17a0724e4896c62d53ec92e03de04d046834f0",
+      "interface/feature_schema.json": "caab6e144243f643c0ec535af4d42ad1b2fd23688709d17a2e400c0fd0293362",
+      "interface/mcmc_compatibility.json": "aab8eafbc9e2ab7909c702223f98a943f250f5de435439971f3dcd6c38b8cb8a"
+    },
+    "implementation_hashes": {
+      "three_stage_general.py": "62e2449d2c99edb4c474927caf6b72ddaceeffbc7830fe3dbd24104712cb1a02",
+      "three_stage_data.py": "9a48353ea33cdd7dceb020e792e8f5745178a81ef2e6e517374873574b7941c5",
+      "three_stage_gpp.py": "e2c22e556a2b23901dc6ca38feadcac9b8c7a7d96032c8de07f37d486bc3a818",
+      "three_stage_spinup.py": "f16b4699dde22310b0ad32d86d3ddad342c4021fc38fee53d451df60d2caf72c",
+      "three_stage_spinup_release.py": "7a1009b189f3be3cadd8a7977a64794f1466374c874248e2744536b586b3a303",
+      "three_stage_sr.py": "b1db611c3fa3592623f7fdddf515b67331a42fb210001461a11bee511fb38710"
+    },
+    "uncertainty_handoff_sha256": "d21b5b73a25d8af788d895960900fdabdf8577a851bdc473606bd57917c86178",
+    "uncertainty_manifest_sha256": "9beec32fd523262b4f80b4571542ac7bc81490e253a06b6f307d2eb59983d703",
+    "uncertainty_validation_sha256": "aacc80c439cc93726e3093b23b2c15546f11d7420904843f5c1fa66343f4da5e",
+    "sites": [
+      "ABBY",
+      "JERC",
+      "OSBS",
+      "SOAP"
+    ],
+    "site_windows": {
+      "ABBY": [
+        720,
+        61320
+      ],
+      "JERC": [
+        720,
+        61320
+      ],
+      "OSBS": [
+        720,
+        61320
+      ],
+      "SOAP": [
+        720,
+        61320
+      ]
+    }
+  },
+  "observation": {
+    "schema": "mcmc-three-stage-observation-config-v2",
+    "release_id": "release_0003",
+    "release_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/mcmc_optimization/observation_products/release_0003",
+    "snapshot_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_input_data",
+    "catalog_sha256": "749d3df4dafab255e4ff9f14225f6e3d479969ea3fa6786fd1722973a4aa6a2f",
+    "release_manifest_sha256": "599b3151e07e8904d3dcdeed698be559186011d97d005772b2f7e5f979474f60",
+    "validation_report_sha256": "b46ca5d6d4e68538b1658baca52fe511502a9f5d7988cdfc4d80947589681f1b",
+    "snapshot_sha256": "469bd37871f1ba88bf74b7fd670291c8645548b1cbec550017d63f339cbcd334",
+    "sites": [
+      "ABBY",
+      "JERC",
+      "OSBS",
+      "SOAP"
+    ],
+    "prior_id": "ppe2",
+    "surrogate_release_manifest_sha256": "be9950efeb8644e2226df23be3c3fecb656880e40bafc3a11deac63628acc3ff"
+  },
+  "coordinate": {
+    "coordinate_system_id": "ppe2_prior_unit_logit_boundary_v1",
+    "numerical_policy_sha256": "eed030f78d57c6ee35def17c7e9d117a226cb529f90a2c33bd67f29c9dbd8d88"
+  },
+  "sites": [
+    "ABBY",
+    "JERC",
+    "OSBS",
+    "SOAP"
+  ],
+  "site_indices": {
+    "ABBY": 0,
+    "JERC": 1,
+    "OSBS": 2,
+    "SOAP": 3
+  },
+  "inference_windows": {
+    "ABBY": [
+      720,
+      61320
+    ],
+    "JERC": [
+      720,
+      61320
+    ],
+    "OSBS": [
+      720,
+      61320
+    ],
+    "SOAP": [
+      720,
+      61320
+    ]
+  },
+  "calendar": "noleap",
+  "history_hours": 720,
+  "member_chunk": 16,
+  "gpp_resolution": "daily",
+  "sr_resolution": "daily",
+  "cn_observation_cv": 0.3,
+  "include_cn": true,
+  "sobol_count": 4096,
+  "sobol_seed_base": 150000,
+  "original_ppe_sobol_seed": 2026,
+  "population_seed_base": 151000,
+  "sampler_seed_base": 152000,
+  "walkers": 64,
+  "populations": 6,
+  "steps": 2048,
+  "checkpoints": [
+    512,
+    1024,
+    1536,
+    2048
+  ],
+  "retained_steps": [
+    1025,
+    1153,
+    1281,
+    1409,
+    1537,
+    1665,
+    1793,
+    1921
+  ],
+  "best_state_max": 16,
+  "transfer_max_per_source": 3,
+  "cross_site_evaluation_pairs": null,
+  "target_slots": {
+    "adaptive_l1_or_l0": 0,
+    "W8": 1
+  },
+  "maximum_non_mcmc_planned": 50000,
+  "maximum_non_mcmc_retry": 10000,
+  "maximum_non_mcmc_total": 60000,
+  "maximum_fixture_proposals_planned": 8192,
+  "maximum_fixture_proposals_retry": 8192,
+  "maximum_production_proposals_planned": 6291456,
+  "planned_submissions": 7,
+  "shared_retry_submissions": 6,
+  "maximum_submissions": 13,
+  "storage_cap_bytes": 68719476736,
+  "account": "chopinsong",
+  "partition": "standard",
+  "qos": "qual_qos_chopinsong",
+  "cpus_per_task": 4,
+  "memory_derived_gb": 20,
+  "monitor_seconds": 300,
+  "source_score_tolerance": {
+    "flux_and_physical_absolute": 0.00005,
+    "prior_and_cn_absolute": 1E-10,
+    "component_sum_absolute": 1E-9
+  },
+  "prediction_tolerance": {
+    "absolute": 1E-8,
+    "relative": 1E-10
+  },
+  "flux_prediction_tolerance": {
+    "absolute": 0.00001,
+    "relative": 1E-10
+  },
+  "ranking_tie_absolute": 0.0001,
+  "production_authority_id": "iter015-ppe2-four-site-production-2026-12-07",
+  "iteration_id": "iter015",
+  "numerical_library_threads": 4,
+  "maximum_production_proposals_retry": 1048576,
+  "maximum_production_proposals_total": 7340032,
+  "maximum_production_leaf_retries": 8,
+  "scientific_reference_path": "/xdisk/chopinsong/tianyihu/elm-olmt-mcmc/development/mcmc_optimization/slurm/iter014/examples/ppe2_four_site_validation.json",
+  "scientific_reference_sha256": "20732191447c8a39a42313d6c9df6d7f22dacd0fd36dd5604bcc07edec9a4982",
+  "runtime_contract_path": "/xdisk/chopinsong/tianyihu/elm-olmt-mcmc/development/mcmc_optimization/slurm/iter015/runtime_contract.json",
+  "runtime_contract_sha256": "d31c5f4dd18d3c6fea2af73599e34ddffc338f8f25d630cd2ed79392a8532a15"
+}
