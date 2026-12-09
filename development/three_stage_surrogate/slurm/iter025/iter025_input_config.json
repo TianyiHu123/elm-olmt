@@ -1,0 +1,42 @@
+{
+  "schema": "three-stage-iter025-config-v1",
+  "repository_head": "16c752f78850335be79c4b89bf0a917da5c51f96",
+  "plan_sha256": "ef71ea0e8ecbc67a14a1ed6380da6a9860c0e5622474f7c67d2acc6a8eb5aab3",
+  "efc_source_commit": "7225a18005def3224ce212b626b581d9a2c71471",
+  "production_summary_sha256": "006bf17a7c171e47b8f13842eaa0815389ca68513e57b06f550b0a8e7e069c5e",
+  "source_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc_efc_l3s3",
+  "forcing_root": "/xdisk/chopinsong/tianyihu/E3SM_out/PTCLM/NEON/CTSM_NEON",
+  "native_ppe2_split": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_input_data/splits/member_split.json",
+  "native_ppe2_split_sha256": "27ac2e43bc531b73359233a56c5cc57a139531626db17f2b3247c50381216936",
+  "parameter_matrix_sha256": "fc5524902e98b801f5130147779eb38f44695143b1f30e10555e7a8156905b23",
+  "parameter_list_sha256": "77faf93901e6cb0d7a8d8f31ed161161d573ac26f12515b36e61f979ecea87bf",
+  "dataset_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc_efc_l3s3/surrogate_input_data",
+  "run_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/three_stage_surrogate/iter025_ppe2_efc_l3s3_full_release",
+  "sites": ["ABBY", "JERC", "OSBS", "SOAP"],
+  "year_start": 2018,
+  "year_end": 2024,
+  "time_mode": "legacy-ppe2-shifted",
+  "taxis_label_offset_hours": 1,
+  "expected_pickle_sha256": {
+    "ABBY": "de160427c3ddb29d48302e5c7d68a3d17895f42eafd2778f89e7808ec0079e0f",
+    "JERC": "ea163eab87e429e6d6c7b1679332f08af0a33339a2981fe05b7b83ac75016f01",
+    "OSBS": "eb390d7e838d840ac0b3f90070f0b1ac9d291e141de93dd71f674948632411ec",
+    "SOAP": "5e628968d8c4c0c061ddb682b8842122118917544fd8d95b917893ef0ca7af3f"
+  },
+  "expected_spinup_sha256": {
+    "ABBY": "44776e04332a18072f3eb9a201ff2df518dde321064011e3ea793a00d7f3fec2",
+    "JERC": "38763176c194edf6fa1003568e129c121d9fb710d590c89a52f937ffd3b71db6",
+    "OSBS": "5b51d1888f63bb805c4cf048088c41f7654ed0f3800d71a9e4a7610536c91bb1",
+    "SOAP": "606ec2929a94d54fa9d0a42790a3469d8cbea4652300de391dcdbd1db14bbd4b"
+  },
+  "native_site_source_manifests": {
+    "ABBY": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_input_data/manifests/sources/ABBY_v1.json",
+    "JERC": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_input_data/manifests/sources/JERC_v1.json",
+    "OSBS": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_input_data/manifests/sources/OSBS_v1.json",
+    "SOAP": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_input_data/manifests/sources/SOAP_v1.json"
+  },
+  "published_snapshot_cap_bytes": 17179869184,
+  "retained_run_cap_bytes": 17179869184,
+  "conversion_scratch_cap_bytes": 42949672960,
+  "validation_scratch_cap_bytes": 42949672960
+}
