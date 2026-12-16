@@ -1,0 +1,18 @@
+{
+  "schema": "three-stage-iter019-config-v1",
+  "repository_head": "efe0b6626aa9bba71c25f74abe84feebdc186af2",
+  "plan_sha256": "4c1856e1ec9979b6ecb95f27e26f1717b0c8617c0f504410617f696d875b9ec0",
+  "source_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc",
+  "forcing_root": "/xdisk/chopinsong/tianyihu/E3SM_out/PTCLM/NEON/CTSM_NEON",
+  "ppe1_split": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe_vertc/surrogate_input_data/splits/member_split_1024_v1.json",
+  "dataset_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/NEON_ppe2_vertc/surrogate_input_data",
+  "run_root": "/xdisk/chopinsong/tianyihu/E3SM_out/SOIL_project/three_stage_surrogate/iter019_ppe2_data_init",
+  "sites": ["ABBY", "JERC", "OSBS", "SOAP"],
+  "year_start": 2018,
+  "year_end": 2024,
+  "split_seed": 2026,
+  "published_snapshot_cap_bytes": 17179869184,
+  "retained_run_cap_bytes": 17179869184,
+  "conversion_scratch_cap_bytes": 137438953472,
+  "validation_scratch_cap_bytes": 42949672960
+}

@@ -1,0 +1,455 @@
+{
+  "schema": "three-stage-iter022-candidates-v1",
+  "candidates": [
+    {
+      "candidate_id": 0,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 0.5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 1,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 0.5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 2,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 1,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 3,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 1,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 4,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 2,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 5,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 2,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 6,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 7,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 8,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 10,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 9,
+      "model_config": {
+        "hidden_layer_sizes": [
+          16,
+          8
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 10,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 10,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 0.5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 11,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 0.5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 12,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 1,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 13,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 1,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 14,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 2,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 15,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 2,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 16,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 17,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 18,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 10,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 19,
+      "model_config": {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 10,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 20,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 0.5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 21,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 0.5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 22,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 1,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 23,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 1,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 24,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 2,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 25,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 2,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 26,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 27,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 5,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    },
+    {
+      "candidate_id": 28,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "tanh",
+        "solver": "lbfgs",
+        "alpha": 10,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": true
+    },
+    {
+      "candidate_id": 29,
+      "model_config": {
+        "hidden_layer_sizes": [
+          64,
+          32
+        ],
+        "activation": "relu",
+        "solver": "lbfgs",
+        "alpha": 10,
+        "max_iter": 800,
+        "random_state": 42
+      },
+      "is_iter020_baseline": false
+    }
+  ]
+}
